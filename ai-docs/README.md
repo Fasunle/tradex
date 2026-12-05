@@ -1,6 +1,6 @@
 # Tradex: AI Research & Trading Bot — Design Docs
 
-Status: **PROPOSAL, waiting for approval** · Created 2026-12-05 · Target: 2-week build
+Status: **APPROVED 2026-12-05, build in progress** · Created 2026-12-05 · Target: 2-week build
 
 All research, architecture, and plans for Tradex live in this folder. Read them in order:
 

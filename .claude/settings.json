@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet python scripts/hooks/post_edit_format.py",
+            "timeout": 60,
+            "statusMessage": "ruff format + lint"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet python scripts/hooks/stop_require_green.py",
+            "timeout": 600,
+            "statusMessage": "Running full test suite + coverage gates"
+          }
+        ]
+      }
+    ]
+  }
+}

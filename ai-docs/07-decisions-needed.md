@@ -1,6 +1,6 @@
 # 07 — Decisions Needed Before Coding
 
-Each decision has a recommended default. If you're happy with the defaults, reply "approve the plan" and we start with Day 1.
+**Plan approved 2026-12-05.** All decisions without an explicit answer use the recommended default.
 
 | # | Decision | Recommended default | Why it matters |
 |---|---|---|---|
@@ -12,14 +12,14 @@ Each decision has a recommended default. If you're happy with the defaults, repl
 | D14 | ✅ **Multiple bots:** bot = strategy × market × allocation; concurrent positions; per-bot + portfolio limits through one serialized risk gate; real-time monitoring per bot | See doc 02 §3.9 | Decided 2026-12-05 |
 | D13 | ✅ **Quality:** ≥ 80% coverage always (95% + mutation testing on money paths), all tests always pass, mandatory refactor step, extra money-path rules, SDLC workflow, docs with every change | See doc 10, `/CLAUDE.md` | Decided 2026-12-05 |
 | D12 | **Fully automatic crypto withdrawals (Option C)?** | **No** for now. Revisit after several months of live trading | Needs a withdrawal-permission key, which is the main security trade-off (doc 09 §4) |
-| D4 | **Starting capital range & risk level** (for defaults and feasibility checks) | Moderate profile | Sets the initial limits in doc 04 §2 |
-| D5 | **Hosting the research agent** | **Claude Managed Agents** (beta): Anthropic hosts the agent loop and a sandbox, supports scheduled nightly runs, and keeps credentials in a vault. Billed for session runtime on top of tokens; session history is kept until deleted. **Alternative:** we host the loop ourselves on the Messages API (tool runner) inside the engine. That's simpler to debug locally and keeps everything in one deployment | Both work. Managed Agents means less infrastructure for us; self-hosted means everything lives in our repo and runs offline-first. Tell me if you prefer self-hosted |
-| D6 | **Model for bulk news tagging** | Claude Opus 5.5 for everything (best quality). Option: Claude Haiku 5.5 for the overnight bulk tagging only (much cheaper) | Cost vs quality on high-volume, simple work |
-| D7 | **Monthly Claude budget cap** | $150/month (enforced by a daily cap) | Prevents surprise bills; we can tune the deep-dive count to fit |
-| D8 | **Notifications channel** | Telegram (+ email backup) | One-tap trade approvals from your phone |
-| D9 | **Paid data?** | Start with free sources (Alpaca IEX, EDGAR, FRED); add a fundamentals vendor (~$30–80/mo) if the quality/value factors prove useful | |
-| D10 | **Hosting** | Small VPS with Docker Compose (Hetzner/DigitalOcean) | Cheap, enough for a daily-timeframe bot |
-| D11 | **Git hosting** | GitHub private repo + GitHub Actions | CI and backups |
+| D4 | ✅ (default) **Starting capital range & risk level** (for defaults and feasibility checks) | Moderate profile | Sets the initial limits in doc 04 §2 |
+| D5 | ✅ (default) **Hosting the research agent** | **Claude Managed Agents** (beta): Anthropic hosts the agent loop and a sandbox, supports scheduled nightly runs, and keeps credentials in a vault. Billed for session runtime on top of tokens; session history is kept until deleted. **Alternative:** we host the loop ourselves on the Messages API (tool runner) inside the engine. That's simpler to debug locally and keeps everything in one deployment | Both work. Managed Agents means less infrastructure for us; self-hosted means everything lives in our repo and runs offline-first. Tell me if you prefer self-hosted |
+| D6 | ✅ (default) **Model for bulk news tagging** | Claude Opus 5.5 for everything (best quality). Option: Claude Haiku 5.5 for the overnight bulk tagging only (much cheaper) | Cost vs quality on high-volume, simple work |
+| D7 | ✅ (default) **Monthly Claude budget cap** | $150/month (enforced by a daily cap) | Prevents surprise bills; we can tune the deep-dive count to fit |
+| D8 | ✅ (default) **Notifications channel** | Telegram (+ email backup) | One-tap trade approvals from your phone |
+| D9 | ✅ (default) **Paid data?** | Start with free sources (Alpaca IEX, EDGAR, FRED); add a fundamentals vendor (~$30–80/mo) if the quality/value factors prove useful | |
+| D10 | ✅ (default) **Hosting** | Small VPS with Docker Compose (Hetzner/DigitalOcean) | Cheap, enough for a daily-timeframe bot |
+| D11 | ✅ (default) **Git hosting** | GitHub private repo + GitHub Actions | CI and backups |
 
 ## Things I'm recommending *instead of* what you asked for
 1. **Graduated autonomy (L0→L3) instead of full takeover on day one.** Same end state, much lower chance of an expensive early mistake.

@@ -1,0 +1,20 @@
+{
+  "name": "tradex",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev:infra": "docker compose -f infra/docker-compose.dev.yml up -d --wait",
+    "dev:api": "uv run uvicorn tradex_api.main:create_app --factory --reload --host 127.0.0.1 --port 8000",
+    "db:migrate": "uv run alembic -c packages/py/db/alembic.ini upgrade head",
+    "test": "uv run pytest --cov --cov-report=json && uv run python scripts/check_coverage.py",
+    "test:integration": "uv run pytest -m integration",
+    "lint": "uv run ruff format --check . && uv run ruff check . && uv run lint-imports",
+    "typecheck": "uv run mypy packages/py apps/api scripts",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
+    "build": "turbo run build",
+    "test:web": "turbo run test"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0"
+  }
+}

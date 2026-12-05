@@ -1,0 +1,126 @@
+[project]
+name = "tradex"
+version = "0.1.0"
+description = "Tradex: AI research & trading bot (uv workspace root)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "tradex-core",
+    "tradex-db",
+    "tradex-api",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+    "apps/api",
+    "packages/py/core",
+    "packages/py/db",
+]
+
+[tool.uv.sources]
+tradex-core = { workspace = true }
+tradex-db = { workspace = true }
+tradex-api = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "hypothesis>=6.120",
+    "time-machine>=2.16",
+    "httpx2",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "import-linter>=2.1",
+    "pre-commit>=4.0",
+    "pip-audit>=2.7",
+    "bandit>=1.8",
+    "diff-cover>=9.2",
+]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["apps/*/src", "packages/py/*/src"]
+extend-exclude = ["*.md"]  # docs are not reformatted by ruff
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "S", "A", "C4", "DTZ", "T20", "SIM", "RUF", "PL", "PT"]
+ignore = ["PLR0913"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "PLR2004", "S105", "S106"]
+"**/migrations/**" = ["E501"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+mypy_path = "packages/py/core/src:packages/py/db/src:apps/api/src"
+explicit_package_bases = true
+exclude = ["migrations/versions/"]
+
+[[tool.mypy.overrides]]
+module = ["alembic.*"]
+ignore_missing_imports = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib -ra --strict-markers -m 'not integration'"
+testpaths = ["packages/py", "apps/api", "scripts/tests"]
+markers = [
+    "integration: needs real Postgres/Redis (run with: uv run pytest -m integration)",
+]
+filterwarnings = ["error"]
+
+# ---------------------------------------------------------------- coverage
+[tool.coverage.run]
+branch = true
+source = ["packages/py/core/src", "packages/py/db/src", "apps/api/src"]
+omit = ["**/migrations/**"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = false
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+]
+
+# Per-path minimums, enforced by scripts/check_coverage.py (doc 10 §1, §2a).
+[tool.tradex.coverage]
+default = 80
+money_paths = 95
+money_globs = [
+    "packages/py/core/src/tradex_core/money.py",
+    "packages/py/risk/src/**",
+    "packages/py/execution/src/**",
+    "packages/py/capital/src/**",
+]
+
+# ---------------------------------------------------------------- import-linter
+[tool.importlinter]
+root_packages = ["tradex_core", "tradex_db", "tradex_api"]
+
+[[tool.importlinter.contracts]]
+name = "core depends on nothing else in tradex"
+type = "forbidden"
+source_modules = ["tradex_core"]
+forbidden_modules = ["tradex_db", "tradex_api"]
+
+[[tool.importlinter.contracts]]
+name = "db never imports apps"
+type = "forbidden"
+source_modules = ["tradex_db"]
+forbidden_modules = ["tradex_api"]
+
+# ---------------------------------------------------------------- bandit
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]

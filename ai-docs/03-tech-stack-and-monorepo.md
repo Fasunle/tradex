@@ -22,12 +22,11 @@
 | Web | **Next.js (App Router) + TypeScript + Tailwind + shadcn/ui**, responsive so it works on mobile browsers | Web first. Mobile later as a PWA, then React Native/Expo reusing the typed client |
 | Charts | **TradingView Lightweight Charts** (open source) for candles, indicators and trade markers; **Apache ECharts** for analytics (heatmaps, distributions, treemaps) | Both fast with large live datasets |
 | Live UI data | WebSocket from FastAPI (positions, P&L, fills) + order book and trades relayed from public exchange feeds | |
-| Charts | **TradingView Lightweight Charts** (price) + Recharts (equity/metrics) | Free, made for finance |
 | Data fetching | TanStack Query + generated client (`openapi-typescript` + `openapi-fetch`) | End-to-end types |
 | Auth | Single user: NextAuth credentials or a passkey, plus API token | It's your personal bot; keep it simple but locked down |
 | Notifications | **Telegram Bot API** (alerts + inline approve/reject buttons), SMTP email backup | |
 | Testing | pytest + pytest-cov + hypothesis + Testcontainers + VCR, Vitest (v8 coverage) + Playwright, diff-cover | **≥ 80% coverage everywhere, ≥ 95% on risk/execution/capital, enforced in CI** (doc 10) |
-| Quality | ruff, mypy (strict for `risk` + `execution`), ESLint, Prettier, pre-commit | |
+| Quality | ruff, mypy (strict for `risk`, `execution`, `capital`), ESLint, Prettier, pre-commit | |
 | CI | GitHub Actions: lint, typecheck, tests, build images | |
 | Deploy | Docker Compose on a VPS; Sentry; uptime check | |
 
@@ -74,6 +73,7 @@ tradex/
 │  │  ├─ research/               # Claude research agent, prompts, tools, schemas, scorecard
 │  │  ├─ risk/                   # goals→profile, sizing, rules, circuit breakers
 │  │  ├─ execution/              # broker adapters (alpaca, ccxt, sim), OMS, reconciliation
+│  │  ├─ capital/                # capital cap, vault, sweeps, ledger, funding/payouts (doc 09)
 │  │  ├─ backtest/               # event-driven simulator, walk-forward, metrics, reports
 │  │  └─ db/                     # SQLAlchemy models, Alembic migrations, repositories
 │  └─ ts/
@@ -95,7 +95,7 @@ tradex/
 └─ README.md
 ```
 
-Dependency rule (enforced with import-linter): `core` ← `data`, `quant`, `risk`, `execution`, `research`, `backtest` ← `apps/*`. `risk` depends only on `core`, which keeps it pure and testable. `research` can **never** import `execution`.
+Dependency rule (enforced with import-linter): `core` ← `data`, `quant`, `risk`, `capital`, `execution`, `research`, `backtest` ← `apps/*`. `risk` depends only on `core`, which keeps it pure and testable. `research` can **never** import `execution`.
 
 ## 5. Configuration
 - `config/*.yaml` + env vars, validated by Pydantic Settings.

@@ -18,7 +18,13 @@ AI research & trading bot (personal use). Design docs live in `ai-docs/` (start 
 Python 3.12 (uv workspace): FastAPI, SQLAlchemy/Alembic, Postgres+TimescaleDB, Redis, APScheduler, Anthropic SDK. Web: Next.js + TypeScript + Tailwind + shadcn/ui, TradingView Lightweight Charts, ECharts. Monorepo with pnpm/Turborepo. See ai-docs/03.
 
 ## Commands
-To be filled in on Day 1 (install, dev, test, coverage, lint, typecheck, run).
+- Install: `uv sync` · Infra: `docker compose -f infra/docker-compose.dev.yml up -d --wait` · Migrate: `uv run alembic -c packages/py/db/alembic.ini upgrade head`
+- Run API: `uv run uvicorn tradex_api.main:create_app --factory --reload --host 127.0.0.1 --port 8000`
+- Tests + coverage: `uv run pytest --cov --cov-report=json && uv run python scripts/check_coverage.py`
+- Integration tests (needs docker): `uv run pytest -m integration`
+- Lint/format: `uv run ruff format . && uv run ruff check .` · Types: `uv run mypy packages/py apps/api scripts` · Imports: `uv run lint-imports`
+- New package: add under `packages/py/<name>/` (src layout, `tradex_<name>`), register in root `pyproject.toml` (workspace members, sources, coverage source, import-linter) and money globs if it handles money.
+- Hooks (`.claude/settings.json`): ruff runs after each edit; the full suite + coverage gates run before a task can finish.
 
 ## Conventions
 - Conventional Commits; branches `feat/…`, `fix/…`, `chore/…`.

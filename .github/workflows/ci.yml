@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Lint, types, tests, coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # diff-cover needs main
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Lint
+        run: uv run ruff check .
+      - name: Types (mypy strict)
+        run: uv run mypy packages/py apps/api scripts
+      - name: Import contracts
+        run: uv run lint-imports
+      - name: Tests + coverage (>= 80% overall)
+        run: uv run pytest --cov --cov-report=xml --cov-report=json
+      - name: Per-path coverage (80% per package, 95% money paths)
+        run: uv run python scripts/check_coverage.py
+      - name: Diff coverage (>= 80% of changed lines)
+        if: github.event_name == 'pull_request'
+        run: uv run diff-cover coverage.xml --compare-branch=origin/${{ github.base_ref }} --fail-under=80
+
+  integration:
+    name: Integration tests (Postgres + Redis)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: timescale/timescaledb:2.17.2-pg16
+        env:
+          POSTGRES_USER: tradex
+          POSTGRES_PASSWORD: tradex
+          POSTGRES_DB: tradex
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tradex -d tradex" --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run pytest -m integration
+
+  security:
+    name: Security scans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: Dependency audit
+        run: uv export --frozen --no-hashes --no-emit-workspace > requirements-audit.txt && uv run pip-audit -r requirements-audit.txt --strict
+      - name: Static analysis (bandit)
+        run: uv run bandit -c pyproject.toml -r packages/py apps/api -q
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
