@@ -71,6 +71,7 @@ class Instrument(Base):
     __table_args__ = (
         CheckConstraint("tick_size > 0", name="tick_size_positive"),
         CheckConstraint("lot_step > 0", name="lot_step_positive"),
+        CheckConstraint("min_qty > 0", name="min_qty_positive"),
         UniqueConstraint("venue", "symbol", name="uq_instruments_venue_symbol"),
     )
 
@@ -79,9 +80,12 @@ class Instrument(Base):
     venue: Mapped[str] = mapped_column(String(32))
     asset_class: Mapped[AssetClass] = mapped_column(_enum(AssetClass, "asset_class"))
     quote_currency: Mapped[str] = mapped_column(String(10))
-    tick_size: Mapped[Decimal] = mapped_column(QUANTITY)
-    lot_step: Mapped[Decimal] = mapped_column(QUANTITY)
+    # Trading rules come only from the venue. NULL = unknown = NOT tradable: sizing and order
+    # code must refuse such instruments, never assume defaults (spec 002 change 1, fail closed).
+    tick_size: Mapped[Decimal | None] = mapped_column(QUANTITY)
+    lot_step: Mapped[Decimal | None] = mapped_column(QUANTITY)
     min_notional: Mapped[Decimal | None]
+    min_qty: Mapped[Decimal | None] = mapped_column(QUANTITY)
     is_active: Mapped[bool] = mapped_column(default=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

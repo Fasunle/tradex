@@ -33,15 +33,20 @@ class SqlBarStore:
         self._insert = _INSERTS[engine.dialect.name]
         self._ids: dict[InstrumentRef, int] = {}
 
-    def ensure_instrument(self, spec: InstrumentSpec) -> None:
-        """Create the instrument row, or refresh its trading rules if the venue changed them."""
-        ref = spec.ref
-        values = {
-            "quote_currency": spec.quote_currency,
-            "tick_size": spec.tick_size,
-            "lot_step": spec.lot_step,
-            "min_notional": spec.min_notional,
-        }
+    def ensure_instrument(self, ref: InstrumentRef, spec: InstrumentSpec | None) -> None:
+        """Create the instrument row, or refresh its trading rules if the venue changed them.
+
+        ``spec=None`` (rules unknown) creates the row without rules and never erases stored ones.
+        """
+        values: dict[str, object] = {}
+        if spec is not None:
+            values = {
+                "quote_currency": spec.quote_currency,
+                "tick_size": spec.tick_size,
+                "lot_step": spec.lot_step,
+                "min_notional": spec.min_notional,
+                "min_qty": spec.min_qty,
+            }
         with self._engine.begin() as conn:
             row = conn.execute(
                 select(Instrument.id).where(
@@ -54,10 +59,10 @@ class SqlBarStore:
                     venue=ref.venue,
                     asset_class=ref.asset_class,
                     is_active=True,
-                    **values,
+                    **({"quote_currency": _quote(ref)} | values),
                 )
                 row = conn.execute(stmt).inserted_primary_key[0]  # type: ignore[index]
-            else:
+            elif values:
                 conn.execute(update(Instrument).where(Instrument.id == row).values(**values))
         self._ids[ref] = int(row)
 
@@ -116,6 +121,12 @@ class SqlBarStore:
         self, ref: InstrumentRef, timeframe: Timeframe
     ) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
         return (PriceBar.instrument_id == self._id(ref), PriceBar.timeframe == timeframe.value)
+
+
+def _quote(ref: InstrumentRef) -> str:
+    """Quote currency before the venue confirmed it: the part after '/' (BTC/USD), else USD."""
+    _, _, quote = ref.symbol.partition("/")
+    return quote or "USD"
 
 
 def _chunks(rows: list[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:

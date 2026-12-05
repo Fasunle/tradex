@@ -88,7 +88,7 @@ def test_backfill_stores_crypto_and_reports_unconfigured_venue(
     assert "3 instruments, 1 failed" in text
     store = SqlBarStore(engine)
     btc = InstrumentRef("BTC/USD", "kraken", AssetClass.CRYPTO)
-    store.ensure_instrument(FakeCrypto().instrument_spec(btc))
+    store.ensure_instrument(btc, FakeCrypto().instrument_spec(btc))
     assert store.latest_ts(btc, Timeframe.D1) == NOW - timedelta(days=1)
 
 
@@ -114,8 +114,7 @@ def test_build_providers_without_output_stream() -> None:
 
 def test_default_provider() -> None:
     no_keys = DataSettings(_env_file=None)
-    with pytest.raises(ConfigurationError):
-        default_provider("alpaca", no_keys)
+    assert not default_provider("alpaca", no_keys).authenticated  # type: ignore[attr-defined]
     keys = DataSettings(
         _env_file=None, alpaca_api_key_id=SecretStr("i"), alpaca_api_secret_key=SecretStr("s")
     )

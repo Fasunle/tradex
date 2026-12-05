@@ -122,7 +122,7 @@ def test_bar_store_roundtrip_on_postgres(cfg: Config) -> None:
         for i in range(3)
     ]
     store = SqlBarStore(engine)
-    store.ensure_instrument(InstrumentSpec(ref, "USD", Decimal("0.01"), Decimal(1), None))
+    store.ensure_instrument(ref, InstrumentSpec(ref, "USD", Decimal("0.01"), Decimal(1), None))
     store.upsert_bars(ref, Timeframe.D1, bars)
     store.upsert_bars(ref, Timeframe.D1, bars)  # idempotent
     assert store.read_bars(ref, Timeframe.D1, t0, t0 + timedelta(days=3)) == bars

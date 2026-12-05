@@ -31,7 +31,7 @@ def engine() -> Engine:
 @pytest.fixture
 def store(engine: Engine) -> SqlBarStore:
     s = SqlBarStore(engine)
-    s.ensure_instrument(SPEC)
+    s.ensure_instrument(BTC, SPEC)
     return s
 
 
@@ -72,8 +72,8 @@ def test_upsert_chunks_large_batches(store: SqlBarStore) -> None:
 
 def test_ensure_instrument_creates_once_and_refreshes_rules(engine: Engine) -> None:
     s = SqlBarStore(engine)
-    s.ensure_instrument(SPEC)
-    s.ensure_instrument(InstrumentSpec(BTC, "USD", Decimal("0.5"), Decimal("0.0001"), None))
+    s.ensure_instrument(BTC, SPEC)
+    s.ensure_instrument(BTC, InstrumentSpec(BTC, "USD", Decimal("0.5"), Decimal("0.0001"), None))
     with engine.connect() as c:
         rows = c.execute(select(Instrument)).all()
     assert len(rows) == 1
@@ -82,7 +82,7 @@ def test_ensure_instrument_creates_once_and_refreshes_rules(engine: Engine) -> N
     assert rows[0].asset_class is AssetClass.CRYPTO
     # a fresh store (new process) resolves the existing row
     s2 = SqlBarStore(engine)
-    s2.ensure_instrument(SPEC)
+    s2.ensure_instrument(BTC, SPEC)
     s2.upsert_bars(BTC, Timeframe.D1, [bar(0)])
 
 
@@ -105,3 +105,24 @@ def test_prices_with_different_digit_counts_store_on_sqlite(store: SqlBarStore) 
     b = Bar(T0, Decimal(100), Decimal(101), Decimal(99), Decimal(100), Decimal(1))
     store.upsert_bars(BTC, Timeframe.D1, [b])
     assert store.read_bars(BTC, Timeframe.D1, T0, T0 + D) == [b]
+
+
+def test_instrument_without_rules_is_stored_with_nulls_and_never_erased(engine: Engine) -> None:
+    s = SqlBarStore(engine)
+    s.ensure_instrument(BTC, None)
+    s.upsert_bars(BTC, Timeframe.D1, [bar(0)])
+    with engine.connect() as c:
+        row = c.execute(select(Instrument)).one()
+    assert (row.tick_size, row.lot_step, row.min_qty) == (None, None, None)
+    assert row.asset_class is AssetClass.CRYPTO
+    s.ensure_instrument(
+        BTC, InstrumentSpec(BTC, "USD", Decimal(1), Decimal("1e-9"), None, Decimal("0.0001"))
+    )
+    s.ensure_instrument(BTC, None)  # rules unknown this time: keep what we had
+    with engine.connect() as c:
+        row = c.execute(select(Instrument)).one()
+    assert (row.tick_size, row.lot_step, row.min_qty) == (
+        Decimal(1),
+        Decimal("1e-9"),
+        Decimal("0.0001"),
+    )

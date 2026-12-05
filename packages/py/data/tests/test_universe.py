@@ -9,7 +9,7 @@ from tradex_data.universe import UniverseError, load_universe, parse_universe
 def test_default_universe_loads() -> None:
     refs = load_universe()
     assert InstrumentRef("SPY", "alpaca", AssetClass.EQUITY) in refs
-    assert InstrumentRef("BTC/USD", "kraken", AssetClass.CRYPTO) in refs
+    assert InstrumentRef("BTC/USD", "alpaca", AssetClass.CRYPTO) in refs
     assert len(refs) == len(set(refs))
 
 

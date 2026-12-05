@@ -26,7 +26,8 @@ groups:
       - TSLA
       - JPM
   - asset_class: crypto
-    venue: kraken
+    # Alpaca: reachable from our network and the v1 paper broker (spec 002 change 1)
+    venue: alpaca
     symbols:
       - BTC/USD
       - ETH/USD

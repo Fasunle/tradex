@@ -13,10 +13,10 @@ class DataSettings(BaseSettings):
     alpaca_api_secret_key: SecretStr | None = None
     alpaca_data_url: str = "https://data.alpaca.markets"
     alpaca_feed: str = "iex"  # free feed; "sip" needs a paid subscription
+    # Trading API, used read-only here for instrument rules (GET /v2/assets). Paper by default.
+    alpaca_trading_url: str = "https://paper-api.alpaca.markets"
 
     fred_api_key: SecretStr | None = None
 
     # SEC requires a descriptive User-Agent with a contact, e.g. "Tradex research you@example.com".
     sec_user_agent: SecretStr | None = None
-
-    crypto_venue: str = "kraken"

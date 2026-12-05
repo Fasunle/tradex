@@ -20,7 +20,7 @@ Day 2 of doc 06. Reliable, validated price history for the trading universe (US 
 - [x] **`tradex_db`:** `bars` hypertable (migration 0002; NUMERIC OHLCV, PK `(instrument_id, timeframe, ts)`), `SqlBarStore` (ensure instrument, latest timestamp, idempotent upsert, range read) that works on Postgres and in SQLite unit tests.
 - [x] **`apps/engine`** (new): `tradex-engine backfill` CLI wiring universe → providers → QA → store, printing a per-instrument report.
 - [x] Unit tests use recorded/mocked HTTP and a fake exchange (no network). Integration tests run against the dev database.
-- [ ] A live smoke run of the crypto backfill (public data) when the network allows. **Not possible yet:** this network's DNS doesn't resolve any crypto exchange domain (see notes).
+- [x] A live smoke run of the crypto backfill (public data). Exchanges are DNS-blocked on this network, so it ran through Alpaca (change 1): 703 bars each for BTC/ETH/SOL, 0 rejected, incremental rerun clean.
 - [x] Coverage ≥ 80% everywhere (100%). All tests pass.
 
 ## Design
@@ -50,6 +50,16 @@ Package READMEs (data, engine), db README, `.env.example`, CLAUDE.md package lis
 - **`bars` CHECK constraints are Postgres-only** (`ddl_if`). SQLite unit tests store decimals as text to stay exact, and text comparison is lexicographic (`'101' < '99'`); a regression test covers this. Postgres enforces the constraints and QA checks the same rules before writes.
 - **Hypertable without Timescale's default `ts` index.** The primary key `(instrument_id, timeframe, ts)` serves every query, and the schema-drift test stays exact.
 - **Live smoke test:** this network's DNS doesn't resolve Kraken, Binance, Coinbase, Bybit, KuCoin or Luno. Alpaca (data + paper), FRED and SEC are reachable. Alpaca's crypto bars endpoint answers without keys, which makes Alpaca a candidate for v1 crypto data (same venue as the paper broker). Adding it needs real Alpaca crypto lot/tick sizes from the trading assets API (keys required). Follow-up, not built here.
+
+## Change 1 (2026-12-05): Alpaca as the crypto data source
+Approved by the user after the DNS finding above.
+
+- **Alpaca adapter handles crypto** via `/v1beta3/crypto/us/bars` (same bar format, no `adjustment`/`feed`). Crypto bars need no keys. Stock bars still need keys: without them stock instruments fail with a clear `ConfigurationError` in the report instead of the whole venue being skipped.
+- **Crypto trading rules** come from the trading API, `GET /v2/assets/{symbol}` (`price_increment` → tick size, `min_trade_increment` → lot step, `min_order_size` → new `InstrumentSpec.min_qty`). This needs keys and is read-only. It defaults to the paper endpoint (`TRADEX_ALPACA_TRADING_URL`).
+- **Bars no longer depend on trading rules.** If the provider can't give rules (`ConfigurationError`), the ingestor still stores bars and reports a `no_trading_rules` warning. The instrument row then has NULL rules.
+- **Fail-closed invariant (for the risk/execution specs):** an instrument with any NULL trading rule (`tick_size`, `lot_step`) is **not tradable**. Sizing and order code must refuse it, never assume defaults. Rules are never invented: values only come from the venue.
+- Migration 0003: `instruments.tick_size` / `lot_step` nullable, new `min_qty` column (positive when set).
+- Default universe: crypto group moves from `kraken` to `alpaca`. The unused `TRADEX_CRYPTO_VENUE` setting is removed (the universe file decides venues). The CCXT adapter stays for venues reachable later.
 
 ## Out of scope
 Storing macro/filings/news (the research engine adds those tables on Day 6), live WebSocket streams (dashboard, Day 10–12), index-constituent universes (static list for v1), paid data vendors.

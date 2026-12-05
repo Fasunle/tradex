@@ -102,20 +102,30 @@ def test_custom_config() -> None:
     ]
 
 
+# One list draw per example (not ~200 separate draws) keeps generation fast under load.
+_STEPS = st.lists(
+    st.tuples(
+        st.integers(-20, 20),  # close move, percent
+        st.integers(0, 100),  # high above max(open, close), cents
+        st.integers(0, 100),  # low below min(open, close), cents
+        st.integers(0, 10**6),  # volume
+    ),
+    min_size=1,
+    max_size=40,
+)
+
+
 @st.composite
 def valid_series(draw: st.DrawFn) -> list[Bar]:
-    n = draw(st.integers(min_value=1, max_value=40))
     price = Decimal(draw(st.integers(min_value=100, max_value=100_000))) / 100
     bars = []
-    for i in range(n):
-        step_pct = Decimal(draw(st.integers(min_value=-20, max_value=20))) / 100
-        close = max(price * (1 + step_pct), Decimal("0.01")).quantize(Decimal("0.01"))
-        hi = max(price, close) + Decimal(draw(st.integers(0, 100))) / 100
-        lo = max(min(price, close) - Decimal(draw(st.integers(0, 100))) / 100, Decimal("0.01"))
+    for i, (move, up, down, vol) in enumerate(draw(_STEPS)):
+        close = max(price * (1 + Decimal(move) / 100), Decimal("0.01")).quantize(Decimal("0.01"))
+        hi = max(price, close) + Decimal(up) / 100
+        lo = max(min(price, close) - Decimal(down) / 100, Decimal("0.01"))
         lo = min(lo, price, close)
         ts = MON + timedelta(hours=i)
-        vol = Decimal(draw(st.integers(0, 10**6)))
-        bars.append(Bar(ts=ts, open=price, high=hi, low=lo, close=close, volume=vol))
+        bars.append(Bar(ts=ts, open=price, high=hi, low=lo, close=close, volume=Decimal(vol)))
         price = close
     return bars
 

@@ -4,6 +4,10 @@ Per instrument: the first run fetches from ``backfill_start``. Later runs fetch 
 stored bar minus an overlap window. If an overlapping close changed, the vendor re-adjusted
 history (split/dividend), so the full history is fetched again. Only closed bars are stored, so a
 bar that is still forming never looks like a re-adjustment.
+
+Bars don't depend on trading rules: if the provider can't supply them (missing keys), bars are
+still stored and the instrument is registered without rules, which makes it untradable until the
+rules are known (fail closed, spec 002 change 1).
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ from typing import Protocol
 from tradex_core.clock import Clock
 from tradex_core.market import Bar, InstrumentRef, InstrumentSpec, Timeframe
 from tradex_data.provider import BarProvider, ConfigurationError, DataError
-from tradex_data.qa import Issue, QAConfig, validate_bars
+from tradex_data.qa import Issue, QAConfig, Severity, validate_bars
 
 DEFAULT_OVERLAP_BARS = 5
 
@@ -24,7 +28,9 @@ DEFAULT_OVERLAP_BARS = 5
 class BarStore(Protocol):
     """Persistence the ingestor needs. ``tradex_db.SqlBarStore`` implements it."""
 
-    def ensure_instrument(self, spec: InstrumentSpec) -> None: ...
+    def ensure_instrument(self, ref: InstrumentRef, spec: InstrumentSpec | None) -> None:
+        """Register the instrument; ``spec=None`` means rules unknown (keep any stored ones)."""
+        ...
 
     def latest_ts(self, ref: InstrumentRef, timeframe: Timeframe) -> datetime | None: ...
 
@@ -87,7 +93,8 @@ class Ingestor:
         provider = self._providers.get(ref.venue)
         if provider is None:
             raise ConfigurationError(f"no data provider for venue {ref.venue!r}")
-        self._store.ensure_instrument(provider.instrument_spec(ref))
+        spec, rules_issue = self._trading_rules(provider, ref)
+        self._store.ensure_instrument(ref, spec)
         now = self._clock.now()
         latest = self._store.latest_ts(ref, timeframe)
 
@@ -103,6 +110,7 @@ class Ingestor:
 
         report = validate_bars(bars, ref.asset_class, timeframe, config=self._qa, now=now)
         stored = self._store.upsert_bars(ref, timeframe, report.accepted)
+        issues = report.issues if rules_issue is None else [rules_issue, *report.issues]
         return IngestReport(
             ref,
             timeframe,
@@ -110,8 +118,17 @@ class Ingestor:
             stored=stored,
             rejected=len(bars) - len(report.accepted),
             full_refresh=full_refresh,
-            issues=report.issues,
+            issues=issues,
         )
+
+    @staticmethod
+    def _trading_rules(
+        provider: BarProvider, ref: InstrumentRef
+    ) -> tuple[InstrumentSpec | None, Issue | None]:
+        try:
+            return provider.instrument_spec(ref), None
+        except ConfigurationError as exc:
+            return None, Issue("no_trading_rules", Severity.WARNING, str(exc))
 
     @staticmethod
     def _fetch_closed(

@@ -126,3 +126,14 @@ class TestBar:
     def test_property_any_finite_decimals_round_trip(self, price: Decimal, volume: Decimal) -> None:
         b = bar(open=price, high=price, low=price, close=price, volume=volume)
         assert (b.open, b.volume) == (price, volume)
+
+
+def test_instrument_spec_min_qty() -> None:
+    ref = InstrumentRef("BTC/USD", "alpaca", AssetClass.CRYPTO)
+    assert InstrumentSpec(ref, "USD", Decimal(1), Decimal("1e-9"), None).min_qty is None
+    spec = InstrumentSpec(ref, "USD", Decimal(1), Decimal("1e-9"), None, min_qty=Decimal("0.0001"))
+    assert spec.min_qty == Decimal("0.0001")
+    with pytest.raises(ValueError, match="min_qty"):
+        InstrumentSpec(ref, "USD", Decimal(1), Decimal(1), None, min_qty=Decimal(0))
+    with pytest.raises(TypeError):
+        InstrumentSpec(ref, "USD", Decimal(1), Decimal(1), None, min_qty=0.1)  # type: ignore[arg-type]

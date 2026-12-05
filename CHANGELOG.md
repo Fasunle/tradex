@@ -15,9 +15,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Data layer (spec 002): market domain types in `tradex_core.market`; `tradex-data` with Alpaca (stocks, adjusted bars, news), CCXT (crypto, public data), FRED and SEC EDGAR clients, shared retrying HTTP layer, data QA (errors block, warnings report), versioned universe YAML and an ingestor with overlap-based re-adjustment detection.
 - `bars` TimescaleDB hypertable (migration 0002) and `SqlBarStore` (idempotent upserts, Postgres + SQLite).
 - `apps/engine` with the `backfill` CLI (`pnpm backfill`).
+- Alpaca crypto data (no keys for bars) and crypto trading rules from Alpaca's assets API; `InstrumentSpec.min_qty`; migration 0003 makes instrument trading rules nullable (NULL = not tradable). Default universe crypto venue is Alpaca.
 
 ### Changed
 - `tradex_core.money.to_decimal` is now public (was `_to_decimal`); market types reuse it.
 - `tradex_db` models use `tradex_core.market.AssetClass` (one enum for the whole system).
+
+### Removed
+- `TRADEX_CRYPTO_VENUE` setting (unused; the universe file decides venues).
 - Repository organized into a shared `apps/` + `packages/{py,ts}/` layout with clear language boundaries (ADR 0001 updated).
 - Claude Code stop hook also runs TypeScript types and tests when frontend files change.

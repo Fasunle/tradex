@@ -45,7 +45,7 @@ _STEPS = {
 
 @dataclass(frozen=True, slots=True)
 class InstrumentRef:
-    """Identifies an instrument at a venue, e.g. ``alpaca:AAPL`` or ``kraken:BTC/USD``."""
+    """Identifies an instrument at a venue, e.g. ``alpaca:AAPL`` or ``alpaca:BTC/USD``."""
 
     symbol: str
     venue: str
@@ -74,6 +74,7 @@ class InstrumentSpec:
     tick_size: Decimal
     lot_step: Decimal
     min_notional: Decimal | None
+    min_qty: Decimal | None = None  # smallest order quantity the venue accepts, if it has one
 
     def __post_init__(self) -> None:
         if not _CURRENCY_RE.match(self.quote_currency.upper()):
@@ -84,11 +85,12 @@ class InstrumentSpec:
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
             object.__setattr__(self, name, value)
-        if self.min_notional is not None:
-            mn = to_decimal(self.min_notional, "min_notional")
-            if mn <= 0:
-                raise ValueError("min_notional must be positive")
-            object.__setattr__(self, "min_notional", mn)
+        for name in ("min_notional", "min_qty"):
+            if getattr(self, name) is not None:
+                value = to_decimal(getattr(self, name), name)
+                if value <= 0:
+                    raise ValueError(f"{name} must be positive")
+                object.__setattr__(self, name, value)
 
 
 @dataclass(frozen=True, slots=True)

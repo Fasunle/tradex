@@ -6,7 +6,7 @@ import pytest
 from tradex_core.clock import FixedClock
 from tradex_core.market import AssetClass, Bar, InstrumentRef, InstrumentSpec, Timeframe
 from tradex_data.ingest import Ingestor
-from tradex_data.provider import ProviderError
+from tradex_data.provider import ConfigurationError, ProviderError
 
 BTC = InstrumentRef("BTC/USD", "kraken", AssetClass.CRYPTO)
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
@@ -25,6 +25,7 @@ class FakeProvider:
         self.bars = bars
         self.calls: list[tuple[datetime, datetime]] = []
         self.fail = False
+        self.rules_known = True
 
     def fetch_bars(
         self, ref: InstrumentRef, timeframe: Timeframe, start: datetime, end: datetime
@@ -35,16 +36,18 @@ class FakeProvider:
         return [b for b in self.bars if start <= b.ts < end]
 
     def instrument_spec(self, ref: InstrumentRef) -> InstrumentSpec:
+        if not self.rules_known:
+            raise ConfigurationError("keys needed for trading rules")
         return InstrumentSpec(ref, "USD", Decimal("0.1"), Decimal("0.0001"), None)
 
 
 class MemoryStore:
     def __init__(self) -> None:
         self.bars: dict[datetime, Bar] = {}
-        self.specs: list[InstrumentSpec] = []
+        self.instruments: list[tuple[InstrumentRef, InstrumentSpec | None]] = []
 
-    def ensure_instrument(self, spec: InstrumentSpec) -> None:
-        self.specs.append(spec)
+    def ensure_instrument(self, ref: InstrumentRef, spec: InstrumentSpec | None) -> None:
+        self.instruments.append((ref, spec))
 
     def latest_ts(self, ref: InstrumentRef, timeframe: Timeframe) -> datetime | None:
         return max(self.bars, default=None)
@@ -76,7 +79,8 @@ def test_first_run_backfills_only_closed_bars() -> None:
     )
     assert max(store.bars) == T0 + 9 * D
     assert provider.calls[0][0] == T0
-    assert store.specs[0].ref == BTC
+    assert store.instruments[0][0] == BTC
+    assert store.instruments[0][1] is not None
     assert report.ok
 
 
@@ -135,3 +139,14 @@ def test_constructor_validation() -> None:
         Ingestor({}, store, clock, datetime(2026, 1, 1))  # noqa: DTZ001
     with pytest.raises(ValueError, match="overlap"):
         Ingestor({}, store, clock, T0, overlap_bars=0)
+
+
+def test_bars_are_stored_when_trading_rules_are_unavailable() -> None:
+    ing, provider, store, _ = make([bar(d) for d in range(3)], T0 + 3 * D)
+    provider.rules_known = False
+    report = ing.ingest(BTC, Timeframe.D1)
+    assert report.ok
+    assert report.stored == 3
+    assert store.instruments == [(BTC, None)]
+    warning = next(i for i in report.issues if i.rule == "no_trading_rules")
+    assert "keys needed" in warning.message
