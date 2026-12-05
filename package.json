@@ -14,6 +14,8 @@
     "db:migrate": "uv run alembic -c packages/py/db/alembic.ini upgrade head",
     "backfill": "uv run python -m tradex_engine.cli backfill",
     "backtest": "uv run python -m tradex_engine.cli backtest",
+    "walkforward": "uv run python -m tradex_engine.cli walkforward",
+    "factors": "uv run python -m tradex_engine.cli factors",
     "generate:api-client": "uv run python -m tradex_api.openapi_export packages/ts/api-client/openapi.json && pnpm --filter @tradex/api-client generate",
     "lint": "pnpm lint:py && pnpm lint:ts",
     "lint:py": "uv run ruff format --check . && uv run ruff check . && uv run lint-imports",

@@ -9,7 +9,9 @@ src/tradex_backtest/
 ├─ sizing.py      Sizer protocol + EqualWeightSizer
 ├─ risk_sizer.py  RiskEngineSizer: sizes through tradex-risk exactly like paper/live
 ├─ metrics.py     total return, CAGR, Sharpe, Sortino, max drawdown, Calmar, win rate, profit factor, ...
-└─ sweep.py       parameter grids → metrics rows
+├─ sweep.py       parameter grids → metrics rows
+├─ walkforward.py rolling train/test folds, out-of-sample stitching (spec 005)
+└─ robustness.py  parameter heatmaps: plateau vs spike
 ```
 
 ## Timeline rules (no lookahead)
@@ -25,3 +27,6 @@ Default costs (conservative): stocks 5 bps slippage, no commission; crypto 10 bp
 
 ## Sizing through the risk engine
 `RiskEngineSizer(profile)` runs every entry through `tradex_risk.RiskEngine`: same checks, same limits, same rounding as paper and live. The simulator acts as one bot owning the account. Volatility is 20-bar realized volatility, liquidity the 20-bar average dollar volume (fewer bars → rejected). Breakers use the equity seen at each decision (peak, start of day, start of ISO week). A kill switch blocks new entries for the rest of the run; open positions keep their stops (flattening is the orchestrator's job in paper/live). Signals without a stop hint are rejected. CLI: `pnpm backtest --strategy trend_rotation --risk-level moderate`.
+
+## Walk-forward validation
+`walk_forward(factory, grid, series, config, wf=WalkForwardConfig(train_days=730, test_days=182), sizer_factory=...)` tunes every grid combination on each train window, runs the best one on the next unseen test window and stitches the test windows into one out-of-sample account (each fold starts at the previous fold's final equity). Judge strategies on `result.metrics` (out of sample), never on a full-history sweep. `heatmap(rows, x, y)` averages the objective over the other parameters and folds; `neighbour_ratio` near 100% means a plateau, far below means the best cell is luck. CLI: `pnpm walkforward --strategy trend_rotation --benchmark BTC/USD --out report.md`.

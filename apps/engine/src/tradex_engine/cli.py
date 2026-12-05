@@ -2,6 +2,8 @@
 
     tradex-engine backfill [--timeframe 1d] [--since 2018-01-01] [--universe FILE] [--symbols ...]
     tradex-engine backtest --strategy trend_rotation [--since 2025-06-01] [--risk-level moderate]
+    tradex-engine walkforward --strategy trend_rotation [--train-days 730] [--out report.md]
+    tradex-engine factors [--horizon 21] [--step 21] [--benchmark BTC/USD] [--out factors.md]
 
 Exit code 0 when every instrument ingested, 1 when any failed, 2 on bad arguments.
 """
@@ -9,6 +11,7 @@ Exit code 0 when every instrument ingested, 1 when any failed, 2 on bad argument
 from __future__ import annotations
 
 import argparse
+import io
 import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
@@ -18,8 +21,9 @@ from typing import TextIO
 
 from sqlalchemy import Engine
 
+from tradex_backtest.walkforward import WalkForwardConfig
 from tradex_core.clock import Clock, SystemClock
-from tradex_core.market import Timeframe
+from tradex_core.market import InstrumentRef, Timeframe
 from tradex_core.settings import Settings
 from tradex_data.config import DataSettings
 from tradex_data.ingest import Ingestor
@@ -33,6 +37,15 @@ from tradex_engine.backfill import (
     format_reports,
 )
 from tradex_engine.backtest_job import BacktestRequest, format_backtest, run_backtest
+from tradex_engine.validation_job import (
+    DEFAULT_GRIDS,
+    FactorRequest,
+    WalkForwardRequest,
+    format_factors,
+    format_walk_forward,
+    run_factor_study,
+    run_walk_forward,
+)
 from tradex_quant.strategies import REGISTRY
 from tradex_risk.limits import RiskLevel
 
@@ -67,7 +80,41 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="size through the risk engine with this preset (default: equal weight)",
     )
+    wf = sub.add_parser("walkforward", help="tune on the past, judge on unseen windows")
+    wf.add_argument("--strategy", choices=sorted(DEFAULT_GRIDS), required=True)
+    _selection_args(wf)
+    wf.add_argument(
+        "--since", type=date.fromisoformat, default=date(2022, 1, 1), help="first train decision"
+    )
+    wf.add_argument("--train-days", type=int, default=730)
+    wf.add_argument("--test-days", type=int, default=182)
+    wf.add_argument("--objective", default="sharpe", help="Metrics field to maximize")
+    wf.add_argument("--min-trades", type=int, default=0)
+    wf.add_argument("--cash", type=Decimal, default=Decimal(10_000))
+    wf.add_argument("--max-positions", type=int, default=5)
+    wf.add_argument("--risk-level", choices=[r.value for r in RiskLevel], default=None)
+    wf.add_argument("--out", type=Path, default=None, help="also write the markdown here")
+    fs = sub.add_parser("factors", help="information coefficient of each factor")
+    _selection_args(fs)
+    fs.add_argument("--since", type=date.fromisoformat, default=None)
+    fs.add_argument("--horizon", type=int, default=21, help="forward return window (days)")
+    fs.add_argument("--step", type=int, default=21, help="days between evaluation dates")
+    fs.add_argument("--out", type=Path, default=None)
     return parser
+
+
+def _selection_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--timeframe", choices=[t.value for t in Timeframe], default="1d")
+    p.add_argument("--symbols", nargs="*", default=None, help="only these symbols")
+    p.add_argument("--benchmark", default=None, help="symbol for the regime filter / RS factor")
+
+
+def _console(stream: TextIO) -> TextIO:
+    """Never crash on output: a Windows console (cp1252) can't encode e.g. arrows, so
+    characters it can't show are replaced instead of raising after the work is done."""
+    if isinstance(stream, io.TextIOWrapper):
+        stream.reconfigure(errors="replace")
+    return stream
 
 
 def _utc(day: date) -> datetime:
@@ -83,9 +130,11 @@ def main(
     out: TextIO | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
-    stream = out or sys.stdout
+    stream = _console(out or sys.stdout)
     if args.command == "backtest":
         return _backtest(args, engine_factory, stream)
+    if args.command in {"walkforward", "factors"}:
+        return _validation(args, engine_factory, stream)
     refs = load_universe(args.universe)
     if args.symbols:
         wanted = {s.upper() for s in args.symbols}
@@ -104,21 +153,33 @@ def main(
     return 0 if all(r.ok for r in reports) else 1
 
 
+def _store(engine_factory: Callable[[], Engine] | None) -> SqlBarStore:
+    return SqlBarStore(engine_factory() if engine_factory else make_engine(Settings()))
+
+
+def _select(
+    store: SqlBarStore, symbols: list[str] | None, benchmark_symbol: str | None
+) -> tuple[list[InstrumentRef], InstrumentRef | None]:
+    """Stored instruments (filtered by --symbols) plus the benchmark, which is always loaded."""
+    stored = store.list_instruments()
+    refs = stored
+    if symbols:
+        wanted = {s.upper() for s in symbols}
+        refs = [r for r in stored if r.symbol in wanted]
+    name = (benchmark_symbol or "").upper()
+    benchmark = next((r for r in stored if r.symbol == name), None)
+    extra = [benchmark] if benchmark is not None and benchmark not in refs else []
+    return [*refs, *extra], benchmark
+
+
 def _backtest(
     args: argparse.Namespace, engine_factory: Callable[[], Engine] | None, stream: TextIO
 ) -> int:
-    store = SqlBarStore(engine_factory() if engine_factory else make_engine(Settings()))
-    stored = store.list_instruments()
-    refs = stored
-    if args.symbols:
-        wanted = {s.upper() for s in args.symbols}
-        refs = [r for r in stored if r.symbol in wanted]
-    name = (args.benchmark or "").upper()
-    benchmark = next((r for r in stored if r.symbol == name), None)
-    extra = [benchmark] if benchmark is not None and benchmark not in refs else []
+    store = _store(engine_factory)
+    refs, benchmark = _select(store, args.symbols, args.benchmark)
     request = BacktestRequest(
         strategy=REGISTRY[args.strategy](),
-        refs=[*refs, *extra],
+        refs=refs,
         timeframe=Timeframe(args.timeframe),
         start=_utc(args.since),
         cash=args.cash,
@@ -132,6 +193,55 @@ def _backtest(
         stream.write(f"error: {exc}\n")
         return 2
     stream.write(format_backtest(result, metrics))
+    return 0
+
+
+def _validation(
+    args: argparse.Namespace, engine_factory: Callable[[], Engine] | None, stream: TextIO
+) -> int:
+    store = _store(engine_factory)
+    refs, benchmark = _select(store, args.symbols, args.benchmark)
+    timeframe = Timeframe(args.timeframe)
+    try:
+        if args.command == "walkforward":
+            level = RiskLevel(args.risk_level) if args.risk_level else None
+            result = run_walk_forward(
+                store,
+                WalkForwardRequest(
+                    strategy_id=args.strategy,
+                    refs=refs,
+                    timeframe=timeframe,
+                    first=_utc(args.since),
+                    cash=args.cash,
+                    max_positions=args.max_positions,
+                    benchmark=benchmark,
+                    risk_level=level,
+                    wf=WalkForwardConfig(
+                        args.train_days, args.test_days, args.objective, args.min_trades
+                    ),
+                ),
+            )
+            sizing = f"risk engine ({level})" if level else f"equal weight, {args.max_positions}"
+            text = format_walk_forward(result, sizing)
+        else:
+            rows, n_instruments = run_factor_study(
+                store,
+                FactorRequest(
+                    refs=refs,
+                    timeframe=timeframe,
+                    benchmark=benchmark,
+                    horizon_days=args.horizon,
+                    step_days=args.step,
+                    start=_utc(args.since) if args.since else None,
+                ),
+            )
+            text = format_factors(rows, n_instruments, args.horizon)
+    except ValueError as exc:  # no bars, history too short, bad objective
+        stream.write(f"error: {exc}\n")
+        return 2
+    if args.out is not None:  # the file first: it keeps every character
+        args.out.write_text(text, encoding="utf-8")
+    stream.write(text)
     return 0
 
 

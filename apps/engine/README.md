@@ -28,9 +28,13 @@ pnpm backfill --universe path/to/universe.yaml
 pnpm backtest --strategy trend_rotation --since 2022-01-01 --benchmark BTC/USD --max-positions 3
 pnpm backtest --strategy pullback_mr --symbols BTC/USD ETH/USD
 pnpm backtest --strategy trend_rotation --since 2022-01-01 --benchmark BTC/USD --risk-level moderate
+pnpm walkforward --strategy trend_rotation --benchmark BTC/USD [--risk-level moderate] [--out wf.md]
+pnpm factors --benchmark BTC/USD [--horizon 21] [--step 21] [--out factors.md]
 ```
 
 - Runs a strategy (`trend_rotation`, `pullback_mr`) over the stored bars. History before `--since` is indicator warm-up; metrics cover `--since` onwards.
+- `walkforward`: rolling folds (`--train-days 730 --test-days 182` from `--since 2022-01-01`), small built-in grid per strategy, `--objective sharpe`, `--min-trades`; the report has OOS metrics, folds, parameter stability and a robustness heatmap.
+- `factors`: rank IC of each factor (and the composite) vs `--horizon`-day forward returns every `--step` days; `--benchmark` feeds relative strength and is left out of the cross-section.
 - `--risk-level conservative|moderate|aggressive` sizes through the risk engine (same checks and limits as paper/live) instead of equal weight.
 - `--benchmark` turns on the regime filter (exposure halves in risk-off). Instruments without stored trading rules use backtest defaults, listed as `assumption:` lines.
 - `pnpm backfill --since 2021-01-01 --full` re-downloads history from `--since` (to extend it backwards).
@@ -42,4 +46,5 @@ pnpm backtest --strategy trend_rotation --since 2022-01-01 --benchmark BTC/USD -
 | `src/tradex_engine/cli.py` | Argument parsing and wiring (settings → providers → ingestor → store) |
 | `src/tradex_engine/backfill.py` | Provider construction per venue, report formatting |
 | `src/tradex_engine/backtest_job.py` | Stored bars → simulator → metrics report |
+| `src/tradex_engine/validation_job.py` | Walk-forward report (grids per strategy, heatmap axes) and factor study, as markdown |
 | `tests/` | CLI wiring tests with fake providers on in-memory SQLite |

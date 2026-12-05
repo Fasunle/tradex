@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -46,24 +46,46 @@ def load_series(
     return out
 
 
-def run_backtest(store: SqlBarStore, req: BacktestRequest) -> tuple[BacktestResult, Metrics]:
-    series = load_series(store, req.refs, req.timeframe)
+def load_required(
+    store: SqlBarStore, refs: Sequence[InstrumentRef], timeframe: Timeframe
+) -> dict[InstrumentRef, PriceSeries]:
+    series = load_series(store, refs, timeframe)
     if not series:
         raise ValueError("no stored bars for the requested instruments (run backfill first)")
+    return series
+
+
+def backtest_config(
+    store: SqlBarStore,
+    series: Mapping[InstrumentRef, PriceSeries],
+    *,
+    cash: Decimal,
+    benchmark: InstrumentRef | None,
+    start: datetime | None,
+) -> BacktestConfig:
+    """Stored venue rules, the regime filter when a benchmark has bars, the first decision."""
     specs = {ref: spec for ref in series if (spec := store.instrument_spec(ref)) is not None}
-    benchmark = req.benchmark if req.benchmark in series else None
-    config = BacktestConfig(
-        initial_cash=req.cash,
+    bench = benchmark if benchmark in series else None
+    return BacktestConfig(
+        initial_cash=cash,
         specs=specs,
-        benchmark=benchmark,
-        regime_model=RegimeModel() if benchmark else None,
-        start=req.start,
+        benchmark=bench,
+        regime_model=RegimeModel() if bench else None,
+        start=start,
     )
-    sizer: Sizer = (
-        RiskEngineSizer(PRESETS[req.risk_level])
-        if req.risk_level is not None
-        else EqualWeightSizer(req.max_positions)
-    )
+
+
+def make_sizer(risk_level: RiskLevel | None, max_positions: int) -> Sizer:
+    """A fresh sizer (the risk-engine sizer carries breaker state, so never share one)."""
+    if risk_level is not None:
+        return RiskEngineSizer(PRESETS[risk_level])
+    return EqualWeightSizer(max_positions)
+
+
+def run_backtest(store: SqlBarStore, req: BacktestRequest) -> tuple[BacktestResult, Metrics]:
+    series = load_required(store, req.refs, req.timeframe)
+    config = backtest_config(store, series, cash=req.cash, benchmark=req.benchmark, start=req.start)
+    sizer = make_sizer(req.risk_level, req.max_positions)
     result = Simulator(req.strategy, series, config, sizer).run()
     return result, compute_metrics(result)
 

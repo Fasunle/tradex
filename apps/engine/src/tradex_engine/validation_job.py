@@ -1,0 +1,158 @@
+"""Day 5 validation jobs (spec 005): walk-forward report and factor study, as markdown."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from tradex_backtest.robustness import format_heatmap, heatmap
+from tradex_backtest.walkforward import WalkForwardConfig, WalkForwardResult, walk_forward
+from tradex_core.market import InstrumentRef, Timeframe
+from tradex_db.bar_store import SqlBarStore
+from tradex_engine.backtest_job import backtest_config, load_required, make_sizer
+from tradex_quant.analysis import FactorIC, factor_study, format_factor_study
+from tradex_quant.strategies import REGISTRY
+from tradex_risk.limits import RiskLevel
+
+# Small grids on purpose: every extra combination is another chance to overfit.
+DEFAULT_GRIDS: Mapping[str, Mapping[str, Sequence[Any]]] = {
+    "trend_rotation": {
+        "top_n": (1, 2, 3),
+        "trend_ma": (100, 150, 200),
+        "atr_stop": (2.0, 3.0, 4.0),
+    },
+    "pullback_mr": {
+        "entry_rsi": (5.0, 10.0, 15.0),
+        "exit_rsi": (60.0, 70.0, 80.0),
+        "horizon_bars": (3, 5, 10),
+    },
+}
+HEATMAP_AXES: Mapping[str, tuple[str, str]] = {
+    "trend_rotation": ("trend_ma", "top_n"),
+    "pullback_mr": ("entry_rsi", "horizon_bars"),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class WalkForwardRequest:
+    strategy_id: str
+    refs: Sequence[InstrumentRef]
+    timeframe: Timeframe
+    first: datetime  # first train decision; earlier bars are warm-up
+    cash: Decimal
+    max_positions: int
+    benchmark: InstrumentRef | None
+    risk_level: RiskLevel | None
+    wf: WalkForwardConfig
+
+
+def run_walk_forward(store: SqlBarStore, req: WalkForwardRequest) -> WalkForwardResult:
+    series = load_required(store, req.refs, req.timeframe)
+    config = backtest_config(store, series, cash=req.cash, benchmark=req.benchmark, start=None)
+    return walk_forward(
+        REGISTRY[req.strategy_id],
+        DEFAULT_GRIDS[req.strategy_id],
+        series,
+        config,
+        wf=req.wf,
+        sizer_factory=lambda: make_sizer(req.risk_level, req.max_positions),
+        first=req.first,
+    )
+
+
+def _pct(v: float) -> str:
+    return f"{v:+.1%}" if math.isfinite(v) else "n/a"
+
+
+def _num(v: float) -> str:
+    return f"{v:.2f}" if math.isfinite(v) else "n/a"
+
+
+def format_walk_forward(res: WalkForwardResult, sizing: str) -> str:
+    m = res.metrics
+    obj = res.objective
+    lines = [
+        f"# Walk-forward: {res.strategy_id}",
+        "",
+        f"Sizing: {sizing}. Objective: {obj}. Folds: {len(res.folds)}. "
+        "Each fold tunes on its train window and is judged on the next, unseen test window.",
+        "",
+        "## Out-of-sample (stitched test windows)",
+        "",
+        "| total return | CAGR | Sharpe | max drawdown | trades | win rate | turnover | costs |",
+        "|---|---|---|---|---|---|---|---|",
+        f"| {_pct(m.total_return)} | {_pct(m.cagr)} | {_num(m.sharpe)} | {_pct(m.max_drawdown)} "
+        f"| {m.trades} | {m.win_rate:.0%} | {m.turnover:.1f}x/yr | {m.costs:.2f} |",
+        "",
+        f"In-sample {obj} (chosen params, mean): {_num(res.in_sample_score)} · "
+        f"out-of-sample: {_num(res.out_of_sample_score)}. A big drop means the tuning mostly "
+        "fitted noise.",
+        "",
+        "## Folds",
+        "",
+        "| # | train | test | params | train score | test return | test Sharpe | test max DD "
+        "| trades |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    for f in res.folds:
+        params = ", ".join(f"{k}={v}" for k, v in f.params.items())
+        lines.append(
+            f"| {f.index} | {f.train_start.date()} → {f.train_end.date()} "
+            f"| {f.test_start.date()} → {f.test_end.date()} | {params} | {_num(f.train_score)} "
+            f"| {_pct(f.test.total_return)} | {_num(f.test.sharpe)} "
+            f"| {_pct(f.test.max_drawdown)} | {f.test.trades} |"
+        )
+    lines += ["", "## Parameter stability (times chosen)", ""]
+    for name, counts in res.param_counts().items():
+        lines.append(f"- {name}: " + ", ".join(f"{v} x{n}" for v, n in sorted(counts.items())))
+    axes = HEATMAP_AXES.get(res.strategy_id)
+    if axes:
+        rows = [r for f in res.folds for r in f.train_rows]
+        lines += [
+            "",
+            f"## Robustness: train {obj} averaged over folds and other parameters",
+            "",
+            format_heatmap(heatmap(rows, axes[0], axes[1], obj)),
+        ]
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True, slots=True)
+class FactorRequest:
+    refs: Sequence[InstrumentRef]
+    timeframe: Timeframe
+    benchmark: InstrumentRef | None
+    horizon_days: int
+    step_days: int
+    start: datetime | None
+
+
+def run_factor_study(store: SqlBarStore, req: FactorRequest) -> tuple[list[FactorIC], int]:
+    """Factor rows and the number of instruments with bars (benchmark excluded)."""
+    series = load_required(store, req.refs, req.timeframe)
+    bench = series.get(req.benchmark) if req.benchmark is not None else None
+    universe = {ref: s for ref, s in series.items() if ref != req.benchmark}
+    rows = factor_study(
+        universe,
+        benchmark=bench,
+        horizon_days=req.horizon_days,
+        step_days=req.step_days,
+        start=req.start,
+    )
+    return rows, len(universe)
+
+
+def format_factors(rows: Sequence[FactorIC], n_instruments: int, horizon_days: int) -> str:
+    note = (
+        "Too few instruments for a meaningful cross-section (fewer than 10): read as anecdote."
+        if n_instruments < 10  # noqa: PLR2004
+        else "Mean IC above ~0.03 with a t-stat above 2 is a usable signal."
+    )
+    return (
+        f"# Factor study: {n_instruments} instruments, {horizon_days}-day forward returns\n\n"
+        f"{format_factor_study(rows)}\n\n{note}\n"
+    )

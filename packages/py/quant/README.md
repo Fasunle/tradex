@@ -7,6 +7,7 @@ src/tradex_quant/
 ├─ series.py              PriceSeries: float arrays for analytics + the exact Decimal bars; availability times
 ├─ indicators.py          SMA, EMA, RSI (Wilder), ATR, z-score, rolling std, returns, 12-1 momentum, realized vol, MA slope
 ├─ factors.py             price-based factor values, percentile ranks, weighted composite with a volatility penalty
+├─ analysis.py            factor study: rank IC per date, t-stat, hit rate, quantile spreads (spec 005)
 ├─ regime.py              risk-on/off from the benchmark's trend and volatility (exposure 1.0 / 0.5)
 ├─ strategy.py            Signal, MarketContext, Strategy protocol (signals, never orders; long-only)
 ├─ strategies/
