@@ -8,16 +8,34 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import JSON, CheckConstraint, Enum, ForeignKey, String, UniqueConstraint, Uuid, func
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Enum,
+    ForeignKey,
+    PrimaryKeyConstraint,
+    String,
+    UniqueConstraint,
+    Uuid,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
+from tradex_core.market import AssetClass
 from tradex_db.base import QUANTITY, Base
+from tradex_db.types import ExactNumeric, UtcDateTime
 
-
-class AssetClass(enum.StrEnum):
-    EQUITY = "equity"
-    CRYPTO = "crypto"
-    FX = "fx"
+__all__ = [
+    "AssetClass",
+    "AuditLog",
+    "Bot",
+    "BotStatus",
+    "CapitalLedgerEntry",
+    "Instrument",
+    "LedgerBucket",
+    "LedgerEntryType",
+    "PriceBar",
+]
 
 
 class BotStatus(enum.StrEnum):
@@ -131,3 +149,28 @@ class AuditLog(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class PriceBar(Base):
+    """OHLCV history (spec 002). A TimescaleDB hypertable partitioned on ``ts`` (migration 0002)."""
+
+    __tablename__ = "bars"
+    __table_args__ = (
+        PrimaryKeyConstraint("instrument_id", "timeframe", "ts", name="pk_bars"),
+        # Postgres only: SQLite stores these decimals as text (types.ExactNumeric), where the
+        # comparisons would be lexicographic. Data QA checks the same rules before every write.
+        CheckConstraint(
+            "open > 0 AND high > 0 AND low > 0 AND close > 0", name="prices_positive"
+        ).ddl_if(dialect="postgresql"),
+        CheckConstraint("high >= low", name="high_gte_low").ddl_if(dialect="postgresql"),
+        CheckConstraint("volume >= 0", name="volume_non_negative").ddl_if(dialect="postgresql"),
+    )
+
+    instrument_id: Mapped[int] = mapped_column(ForeignKey("instruments.id"))
+    timeframe: Mapped[str] = mapped_column(String(8))
+    ts: Mapped[datetime] = mapped_column(UtcDateTime())
+    open: Mapped[Decimal] = mapped_column(ExactNumeric())
+    high: Mapped[Decimal] = mapped_column(ExactNumeric())
+    low: Mapped[Decimal] = mapped_column(ExactNumeric())
+    close: Mapped[Decimal] = mapped_column(ExactNumeric())
+    volume: Mapped[Decimal] = mapped_column(ExactNumeric())

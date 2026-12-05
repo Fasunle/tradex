@@ -16,6 +16,7 @@ cp apps/web/.env.example apps/web/.env.local
 pnpm setup                              # uv sync + pnpm install
 pnpm dev:infra                          # Postgres + TimescaleDB, Redis (docker)
 pnpm db:migrate
+pnpm backfill                           # price history for the universe (see apps/engine)
 pnpm dev:api                            # http://127.0.0.1:8000
 pnpm dev:web                            # http://localhost:3000
 ```
@@ -37,13 +38,14 @@ Each side also runs on its own (`pnpm test:py`, `pnpm test:ts`, ...). After chan
 tradex/
 ├─ apps/                         deployable applications
 │  ├─ api/                       FastAPI service (Python)              → apps/api/README.md
-│  ├─ engine/                    trading engine worker (Python, Day 8–9)
+│  ├─ engine/                    jobs + CLI: backfill now, trading loop later → apps/engine/README.md
 │  └─ web/                       Next.js dashboard (TypeScript)        → apps/web/README.md
 ├─ packages/                     shared libraries, split by language
 │  ├─ py/                        Python packages (uv workspace members)
-│  │  ├─ core/                   settings, logging, clock, Money, audit → README
-│  │  └─ db/                     models, migrations                     → README
-│  │     (data, quant, research, risk, capital, execution, backtest arrive on their build day)
+│  │  ├─ core/                   settings, logging, clock, Money, market types, audit → README
+│  │  ├─ data/                   market data (Alpaca, CCXT), FRED, EDGAR, QA, ingest → README
+│  │  └─ db/                     models, migrations, bar store          → README
+│  │     (quant, research, risk, capital, execution, backtest arrive on their build day)
 │  └─ ts/                        TypeScript packages (pnpm workspace members)
 │     ├─ api-client/             typed client generated from the API's OpenAPI schema
 │     └─ config/                 shared tsconfig + Vitest coverage rules

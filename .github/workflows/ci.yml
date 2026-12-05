@@ -29,7 +29,7 @@ jobs:
       - name: Lint
         run: uv run ruff check .
       - name: Types (mypy strict)
-        run: uv run mypy packages/py apps/api scripts
+        run: uv run mypy packages/py apps/api apps/engine scripts
       - name: Import contracts
         run: uv run lint-imports
       - name: Tests + coverage (>= 80% overall)
@@ -115,7 +115,7 @@ jobs:
       - name: Dependency audit
         run: uv export --frozen --no-hashes --no-emit-workspace > requirements-audit.txt && uv run pip-audit -r requirements-audit.txt --strict
       - name: Static analysis (bandit)
-        run: uv run bandit -c pyproject.toml -r packages/py apps/api -q
+        run: uv run bandit -c pyproject.toml -r packages/py apps/api apps/engine -q
       - name: Secret scan (gitleaks)
         uses: gitleaks/gitleaks-action@v2
         env:

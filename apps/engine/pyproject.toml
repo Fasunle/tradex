@@ -1,0 +1,22 @@
+[project]
+name = "tradex-engine"
+version = "0.1.0"
+description = "Tradex engine: scheduled jobs and CLI (data backfill now; strategies, risk and execution later)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "tradex-core",
+    "tradex-data",
+    "tradex-db",
+]
+
+[project.scripts]
+tradex-engine = "tradex_engine.cli:main"
+
+[tool.uv.sources]
+tradex-core = { workspace = true }
+tradex-data = { workspace = true }
+tradex-db = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

@@ -5,8 +5,10 @@ description = "Tradex: AI research & trading bot (uv workspace root)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "tradex-core",
+    "tradex-data",
     "tradex-db",
     "tradex-api",
+    "tradex-engine",
 ]
 
 [tool.uv]
@@ -15,14 +17,18 @@ package = false
 [tool.uv.workspace]
 members = [
     "apps/api",
+    "apps/engine",
     "packages/py/core",
+    "packages/py/data",
     "packages/py/db",
 ]
 
 [tool.uv.sources]
 tradex-core = { workspace = true }
+tradex-data = { workspace = true }
 tradex-db = { workspace = true }
 tradex-api = { workspace = true }
+tradex-engine = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -61,18 +67,18 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/py/core/src:packages/py/db/src:apps/api/src"
+mypy_path = "packages/py/core/src:packages/py/data/src:packages/py/db/src:apps/api/src:apps/engine/src"
 explicit_package_bases = true
 exclude = ["migrations/versions/"]
 
 [[tool.mypy.overrides]]
-module = ["alembic.*"]
+module = ["alembic.*", "ccxt.*", "yaml.*"]
 ignore_missing_imports = true
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib -ra --strict-markers -m 'not integration'"
-testpaths = ["packages/py", "apps/api", "scripts/tests"]
+testpaths = ["packages/py", "apps/api", "apps/engine", "scripts/tests"]
 markers = [
     "integration: needs real Postgres/Redis (run with: uv run pytest -m integration)",
 ]
@@ -81,7 +87,7 @@ filterwarnings = ["error"]
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
 branch = true
-source = ["packages/py/core/src", "packages/py/db/src", "apps/api/src"]
+source = ["packages/py/core/src", "packages/py/data/src", "packages/py/db/src", "apps/api/src", "apps/engine/src"]
 omit = ["**/migrations/**"]
 
 [tool.coverage.report]
@@ -107,20 +113,36 @@ money_globs = [
 
 # ---------------------------------------------------------------- import-linter
 [tool.importlinter]
-root_packages = ["tradex_core", "tradex_db", "tradex_api"]
+root_packages = ["tradex_core", "tradex_data", "tradex_db", "tradex_api", "tradex_engine"]
 
 [[tool.importlinter.contracts]]
 name = "core depends on nothing else in tradex"
 type = "forbidden"
 source_modules = ["tradex_core"]
-forbidden_modules = ["tradex_db", "tradex_api"]
+forbidden_modules = ["tradex_data", "tradex_db", "tradex_api", "tradex_engine"]
+
+[[tool.importlinter.contracts]]
+name = "data and db are independent (wired together by apps)"
+type = "independence"
+modules = ["tradex_data", "tradex_db"]
+
+[[tool.importlinter.contracts]]
+name = "data never imports apps"
+type = "forbidden"
+source_modules = ["tradex_data"]
+forbidden_modules = ["tradex_api", "tradex_engine"]
 
 [[tool.importlinter.contracts]]
 name = "db never imports apps"
 type = "forbidden"
 source_modules = ["tradex_db"]
-forbidden_modules = ["tradex_api"]
+forbidden_modules = ["tradex_api", "tradex_engine"]
 
 # ---------------------------------------------------------------- bandit
 [tool.bandit]
 exclude_dirs = ["tests", ".venv"]
+
+[[tool.importlinter.contracts]]
+name = "api and engine are separate apps"
+type = "independence"
+modules = ["tradex_api", "tradex_engine"]

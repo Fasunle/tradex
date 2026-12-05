@@ -31,7 +31,17 @@ class PositionSide(enum.StrEnum):
     SHORT = "short"
 
 
-def _to_decimal(value: object, what: str) -> Decimal:
+def to_decimal(value: object, what: str) -> Decimal:
+    """Validate an exact amount: ``Decimal`` (finite) or ``int``; floats and bools raise.
+
+    Args:
+        value: The candidate amount.
+        what: Field name used in the error message.
+
+    Raises:
+        TypeError: float, bool or any other non-Decimal/int type.
+        ValueError: NaN or infinity.
+    """
     # bool is an int subclass; reject it explicitly so True never means 1 unit of money.
     if isinstance(value, bool):
         raise TypeError(f"{what} must be Decimal or int, got bool")
@@ -48,13 +58,13 @@ def _to_decimal(value: object, what: str) -> Decimal:
 
 def _parse_decimal(text: str, what: str) -> Decimal:
     try:
-        return _to_decimal(Decimal(text), what)
+        return to_decimal(Decimal(text), what)
     except InvalidOperation as exc:
         raise ValueError(f"{what}: not a number: {text!r}") from exc
 
 
 def _check_scalar(other: object) -> Decimal:
-    return _to_decimal(other, "scalar")
+    return to_decimal(other, "scalar")
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -65,7 +75,7 @@ class Money:
     currency: str
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "amount", _to_decimal(self.amount, "amount"))
+        object.__setattr__(self, "amount", to_decimal(self.amount, "amount"))
         cur = self.currency.upper() if isinstance(self.currency, str) else ""
         if not _CURRENCY_RE.match(cur):
             raise ValueError(f"invalid currency code: {self.currency!r}")
@@ -158,7 +168,7 @@ class Quantity:
     value: Decimal
 
     def __post_init__(self) -> None:
-        v = _to_decimal(self.value, "quantity")
+        v = to_decimal(self.value, "quantity")
         if v < 0:
             raise ValueError("quantity cannot be negative; use PositionSide for direction")
         object.__setattr__(self, "value", v)
@@ -192,7 +202,7 @@ class Quantity:
 
 
 def _check_step(step: Decimal) -> Decimal:
-    s = _to_decimal(step, "step")  # rejects float, bool, str and non-finite values
+    s = to_decimal(step, "step")  # rejects float, bool, str and non-finite values
     if s <= 0:
         raise ValueError(f"step must be positive, got {step}")
     return s
@@ -200,14 +210,14 @@ def _check_step(step: Decimal) -> Decimal:
 
 def round_down_to_step(value: Decimal, step: Decimal) -> Decimal:
     """Largest multiple of ``step`` that is <= ``value``."""
-    v = _to_decimal(value, "value")
+    v = to_decimal(value, "value")
     s = _check_step(step)
     return (v / s).to_integral_value(rounding=ROUND_FLOOR) * s
 
 
 def round_up_to_step(value: Decimal, step: Decimal) -> Decimal:
     """Smallest multiple of ``step`` that is >= ``value``."""
-    v = _to_decimal(value, "value")
+    v = to_decimal(value, "value")
     s = _check_step(step)
     return (v / s).to_integral_value(rounding=ROUND_CEILING) * s
 

@@ -1,0 +1,33 @@
+# Tradex trading universe (spec 002). Bump `version` only for format changes.
+# Edits to the lists are normal changes: review them like code (they decide what the bots trade).
+version: 1
+groups:
+  - asset_class: equity
+    venue: alpaca
+    symbols:
+      # Broad ETFs, rates, gold, sectors
+      - SPY
+      - QQQ
+      - IWM
+      - DIA
+      - TLT
+      - GLD
+      - XLK
+      - XLF
+      - XLE
+      - XLV
+      # Liquid large caps
+      - AAPL
+      - MSFT
+      - NVDA
+      - AMZN
+      - GOOGL
+      - META
+      - TSLA
+      - JPM
+  - asset_class: crypto
+    venue: kraken
+    symbols:
+      - BTC/USD
+      - ETH/USD
+      - SOL/USD

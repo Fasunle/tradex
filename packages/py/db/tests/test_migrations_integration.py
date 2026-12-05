@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -12,7 +13,9 @@ from alembic.migration import MigrationContext
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.exc import DBAPIError
 
+from tradex_core.market import AssetClass, Bar, InstrumentRef, InstrumentSpec, Timeframe
 from tradex_db import models  # noqa: F401  (register models)
+from tradex_db.bar_store import SqlBarStore
 from tradex_db.base import Base
 
 pytestmark = pytest.mark.integration
@@ -39,7 +42,7 @@ def cfg() -> Config:
 def test_upgrade_downgrade_upgrade(cfg: Config) -> None:
     command.upgrade(cfg, "head")
     engine = create_engine(URL)
-    assert {"instruments", "bots", "capital_ledger", "audit_log"} <= set(
+    assert {"instruments", "bots", "capital_ledger", "audit_log", "bars"} <= set(
         inspect(engine).get_table_names()
     )
     command.downgrade(cfg, "base")
@@ -88,4 +91,40 @@ def test_timescale_extension_enabled(cfg: Config) -> None:
             ).scalar_one()
             == 1
         )
+    engine.dispose()
+
+
+def test_bars_is_a_hypertable(cfg: Config) -> None:
+    command.upgrade(cfg, "head")
+    engine = create_engine(URL)
+    with engine.connect() as c:
+        names = c.execute(
+            text("SELECT hypertable_name FROM timescaledb_information.hypertables")
+        ).scalars()
+        assert "bars" in set(names)
+    engine.dispose()
+
+
+def test_bar_store_roundtrip_on_postgres(cfg: Config) -> None:
+    command.upgrade(cfg, "head")
+    engine = create_engine(URL)
+    ref = InstrumentRef("SPY", "alpaca", AssetClass.EQUITY)
+    t0 = datetime(2026, 1, 5, 5, tzinfo=UTC)
+    bars = [
+        Bar(
+            t0 + timedelta(days=i),
+            Decimal("590.1234567891"),
+            Decimal(600),
+            Decimal(580),
+            Decimal("595.5"),
+            Decimal(1_000_000),
+        )
+        for i in range(3)
+    ]
+    store = SqlBarStore(engine)
+    store.ensure_instrument(InstrumentSpec(ref, "USD", Decimal("0.01"), Decimal(1), None))
+    store.upsert_bars(ref, Timeframe.D1, bars)
+    store.upsert_bars(ref, Timeframe.D1, bars)  # idempotent
+    assert store.read_bars(ref, Timeframe.D1, t0, t0 + timedelta(days=3)) == bars
+    assert store.latest_ts(ref, Timeframe.D1) == bars[-1].ts
     engine.dispose()

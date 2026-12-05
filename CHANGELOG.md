@@ -12,7 +12,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Web app `apps/web` (Next.js 16 App Router, TypeScript strict, Tailwind 4): app shell with sidebar navigation, paper-trading badge, Overview page with a live system-status card, security headers; Vitest + Testing Library with 80% coverage thresholds.
 - `@tradex/config` (shared tsconfig + Vitest coverage rules) and `@tradex/api-client` (typed client generated from the FastAPI OpenAPI schema).
 - Root `pnpm` scripts that run both sides (`pnpm check`, `lint:py|ts`, `test:py|ts`, ...); CI jobs for the frontend and for API-client drift; READMEs for every app and package.
+- Data layer (spec 002): market domain types in `tradex_core.market`; `tradex-data` with Alpaca (stocks, adjusted bars, news), CCXT (crypto, public data), FRED and SEC EDGAR clients, shared retrying HTTP layer, data QA (errors block, warnings report), versioned universe YAML and an ingestor with overlap-based re-adjustment detection.
+- `bars` TimescaleDB hypertable (migration 0002) and `SqlBarStore` (idempotent upserts, Postgres + SQLite).
+- `apps/engine` with the `backfill` CLI (`pnpm backfill`).
 
 ### Changed
+- `tradex_core.money.to_decimal` is now public (was `_to_decimal`); market types reuse it.
+- `tradex_db` models use `tradex_core.market.AssetClass` (one enum for the whole system).
 - Repository organized into a shared `apps/` + `packages/{py,ts}/` layout with clear language boundaries (ADR 0001 updated).
 - Claude Code stop hook also runs TypeScript types and tests when frontend files change.
