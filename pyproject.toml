@@ -9,6 +9,8 @@ dependencies = [
     "tradex-db",
     "tradex-api",
     "tradex-engine",
+    "tradex-quant",
+    "tradex-backtest",
 ]
 
 [tool.uv]
@@ -21,6 +23,8 @@ members = [
     "packages/py/core",
     "packages/py/data",
     "packages/py/db",
+    "packages/py/quant",
+    "packages/py/backtest",
 ]
 
 [tool.uv.sources]
@@ -29,6 +33,8 @@ tradex-data = { workspace = true }
 tradex-db = { workspace = true }
 tradex-api = { workspace = true }
 tradex-engine = { workspace = true }
+tradex-quant = { workspace = true }
+tradex-backtest = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -67,7 +73,7 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/py/core/src:packages/py/data/src:packages/py/db/src:apps/api/src:apps/engine/src"
+mypy_path = "packages/py/core/src:packages/py/data/src:packages/py/db/src:packages/py/quant/src:packages/py/backtest/src:apps/api/src:apps/engine/src"
 explicit_package_bases = true
 exclude = ["migrations/versions/"]
 
@@ -87,7 +93,7 @@ filterwarnings = ["error"]
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
 branch = true
-source = ["packages/py/core/src", "packages/py/data/src", "packages/py/db/src", "apps/api/src", "apps/engine/src"]
+source = ["packages/py/core/src", "packages/py/data/src", "packages/py/db/src", "packages/py/quant/src", "packages/py/backtest/src", "apps/api/src", "apps/engine/src"]
 omit = ["**/migrations/**"]
 
 [tool.coverage.report]
@@ -113,13 +119,13 @@ money_globs = [
 
 # ---------------------------------------------------------------- import-linter
 [tool.importlinter]
-root_packages = ["tradex_core", "tradex_data", "tradex_db", "tradex_api", "tradex_engine"]
+root_packages = ["tradex_core", "tradex_data", "tradex_db", "tradex_quant", "tradex_backtest", "tradex_api", "tradex_engine"]
 
 [[tool.importlinter.contracts]]
 name = "core depends on nothing else in tradex"
 type = "forbidden"
 source_modules = ["tradex_core"]
-forbidden_modules = ["tradex_data", "tradex_db", "tradex_api", "tradex_engine"]
+forbidden_modules = ["tradex_data", "tradex_db", "tradex_quant", "tradex_backtest", "tradex_api", "tradex_engine"]
 
 [[tool.importlinter.contracts]]
 name = "data and db are independent (wired together by apps)"
@@ -146,3 +152,15 @@ exclude_dirs = ["tests", ".venv"]
 name = "api and engine are separate apps"
 type = "independence"
 modules = ["tradex_api", "tradex_engine"]
+
+[[tool.importlinter.contracts]]
+name = "quant is pure: no data, db, backtest or apps"
+type = "forbidden"
+source_modules = ["tradex_quant"]
+forbidden_modules = ["tradex_data", "tradex_db", "tradex_backtest", "tradex_api", "tradex_engine"]
+
+[[tool.importlinter.contracts]]
+name = "backtest never touches live data, db or apps"
+type = "forbidden"
+source_modules = ["tradex_backtest"]
+forbidden_modules = ["tradex_data", "tradex_db", "tradex_api", "tradex_engine"]

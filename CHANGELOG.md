@@ -16,6 +16,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `bars` TimescaleDB hypertable (migration 0002) and `SqlBarStore` (idempotent upserts, Postgres + SQLite).
 - `apps/engine` with the `backfill` CLI (`pnpm backfill`).
 - Alpaca crypto data (no keys for bars) and crypto trading rules from Alpaca's assets API; `InstrumentSpec.min_qty`; migration 0003 makes instrument trading rules nullable (NULL = not tradable). Default universe crypto venue is Alpaca.
+- Quant library (spec 003): `tradex-quant` with causal indicators, price-based factor scores, regime model, `Strategy` interface, trend/momentum rotation and pullback mean reversion; `tradex-backtest` with an event-driven simulator (next-open fills, slippage, commissions, stops, time exits, mixed calendars), Decimal accounting, metrics and parameter sweeps; `pnpm backtest`. ADR 0002 (numeric policy).
+- `pnpm backfill --full` re-downloads history from `--since`; reports say why a full refresh happened.
 
 ### Changed
 - `tradex_core.money.to_decimal` is now public (was `_to_decimal`); market types reuse it.

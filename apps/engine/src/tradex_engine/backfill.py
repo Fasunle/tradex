@@ -47,7 +47,7 @@ def format_reports(reports: list[IngestReport]) -> str:
         if r.error is not None:
             note = f"FAILED {r.error}"
         else:
-            note = "full refresh (history re-adjusted)" if r.full_refresh else ""
+            note = f"full refresh ({r.refresh_reason})" if r.full_refresh else ""
         warnings = sum(1 for i in r.issues if i.severity == "warning")
         lines.append(
             f"{r.ref!s:<22} {r.fetched:>8} {r.stored:>7} {r.rejected:>8} {warnings:>5}  {note}"

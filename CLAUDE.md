@@ -19,7 +19,7 @@ Python 3.12 (uv workspace): FastAPI, SQLAlchemy/Alembic, Postgres+TimescaleDB, R
 
 ## Commands (run from the repo root; see README for the full table)
 - Setup: `pnpm setup` · Infra: `pnpm dev:infra` · Migrate: `pnpm db:migrate`
-- Run: `pnpm dev:api` (FastAPI :8000) · `pnpm dev:web` (Next.js :3000) · `pnpm backfill` (price history; options in apps/engine/README.md)
+- Run: `pnpm dev:api` (FastAPI :8000) · `pnpm dev:web` (Next.js :3000) · `pnpm backfill` (price history) · `pnpm backtest --strategy …` (options in apps/engine/README.md)
 - All checks: `pnpm check` · Per side: `pnpm lint:py|lint:ts`, `pnpm typecheck:py|typecheck:ts`, `pnpm test:py|test:ts` · Integration: `pnpm test:integration`
 - After changing API endpoints/models: `pnpm generate:api-client` (never edit `packages/ts/api-client/openapi.json` or `src/schema.ts` by hand)
 

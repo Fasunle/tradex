@@ -131,6 +131,7 @@ def test_format_reports() -> None:
             fetched=3,
             stored=3,
             full_refresh=True,
+            refresh_reason="history re-adjusted",
             issues=[Issue("gap", Severity.WARNING, "1 bar(s) missing")],
         ),
         IngestReport(ref, Timeframe.D1, fetched=1, stored=1),
@@ -139,3 +140,12 @@ def test_format_reports() -> None:
     assert "full refresh" in text
     assert "2 instruments, 0 failed" in text
     assert text.splitlines()[1].split()[4] == "1"  # one warning
+
+
+def test_full_flag(engine: Engine, universe: Path) -> None:
+    run(["backfill", "--universe", str(universe), "--symbols", "BTC/USD"], engine)
+    code, text = run(
+        ["backfill", "--universe", str(universe), "--symbols", "BTC/USD", "--full"], engine
+    )
+    assert code == 0
+    assert "full refresh" in text

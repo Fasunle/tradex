@@ -44,8 +44,10 @@ tradex/
 │  ├─ py/                        Python packages (uv workspace members)
 │  │  ├─ core/                   settings, logging, clock, Money, market types, audit → README
 │  │  ├─ data/                   market data (Alpaca, CCXT), FRED, EDGAR, QA, ingest → README
-│  │  └─ db/                     models, migrations, bar store          → README
-│  │     (quant, research, risk, capital, execution, backtest arrive on their build day)
+│  │  ├─ db/                     models, migrations, bar store          → README
+│  │  ├─ quant/                  indicators, factors, regime, strategies → README
+│  │  └─ backtest/               event-driven simulator, costs, metrics  → README
+│  │     (research, risk, capital, execution arrive on their build day)
 │  └─ ts/                        TypeScript packages (pnpm workspace members)
 │     ├─ api-client/             typed client generated from the API's OpenAPI schema
 │     └─ config/                 shared tsconfig + Vitest coverage rules

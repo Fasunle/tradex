@@ -49,6 +49,7 @@ class IngestReport:
     stored: int = 0
     rejected: int = 0
     full_refresh: bool = False
+    refresh_reason: str | None = None  # "requested" or "history re-adjusted"
     issues: list[Issue] = field(default_factory=list)
     error: str | None = None
 
@@ -67,7 +68,10 @@ class Ingestor:
         *,
         overlap_bars: int = DEFAULT_OVERLAP_BARS,
         qa_config: QAConfig | None = None,
+        full_refresh: bool = False,
     ) -> None:
+        """``full_refresh=True`` re-downloads from ``backfill_start`` even when bars are stored,
+        e.g. to extend history further back."""
         if backfill_start.tzinfo is None:
             raise ValueError("backfill_start must be timezone-aware")
         if overlap_bars < 1:
@@ -78,6 +82,7 @@ class Ingestor:
         self._backfill_start = backfill_start
         self._overlap = overlap_bars
         self._qa = qa_config
+        self._force_full = full_refresh
 
     def run(self, refs: Iterable[InstrumentRef], timeframe: Timeframe) -> list[IngestReport]:
         """Ingest every instrument; one failing vendor doesn't stop the others."""
@@ -98,14 +103,16 @@ class Ingestor:
         now = self._clock.now()
         latest = self._store.latest_ts(ref, timeframe)
 
-        full_refresh = False
-        if latest is None:
+        full_refresh = self._force_full and latest is not None
+        reason = "requested" if full_refresh else None
+        if latest is None or self._force_full:
             bars = self._fetch_closed(provider, ref, timeframe, self._backfill_start, now)
         else:
             start = latest - timeframe.step * self._overlap
             bars = self._fetch_closed(provider, ref, timeframe, start, now)
             if self._history_changed(ref, timeframe, bars, start, latest):
                 full_refresh = True
+                reason = "history re-adjusted"
                 bars = self._fetch_closed(provider, ref, timeframe, self._backfill_start, now)
 
         report = validate_bars(bars, ref.asset_class, timeframe, config=self._qa, now=now)
@@ -118,6 +125,7 @@ class Ingestor:
             stored=stored,
             rejected=len(bars) - len(report.accepted),
             full_refresh=full_refresh,
+            refresh_reason=reason,
             issues=issues,
         )
 

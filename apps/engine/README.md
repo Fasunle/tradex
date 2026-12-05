@@ -22,10 +22,22 @@ pnpm backfill --universe path/to/universe.yaml
 - Stocks need Alpaca keys (`TRADEX_ALPACA_API_KEY_ID` / `TRADEX_ALPACA_API_SECRET_KEY`, paper keys are fine). Without them each stock fails in the report with a clear message. Crypto bars (Alpaca) need no keys; without keys the report shows a `no_trading_rules` warning and the instrument stays untradable.
 - The database comes from `TRADEX_DATABASE_URL` (run `pnpm dev:infra` and `pnpm db:migrate` first).
 
+## Backtests
+
+```bash
+pnpm backtest --strategy trend_rotation --since 2022-01-01 --benchmark BTC/USD --max-positions 3
+pnpm backtest --strategy pullback_mr --symbols BTC/USD ETH/USD
+```
+
+- Runs a strategy (`trend_rotation`, `pullback_mr`) over the stored bars. History before `--since` is indicator warm-up; metrics cover `--since` onwards.
+- `--benchmark` turns on the regime filter (exposure halves in risk-off). Instruments without stored trading rules use backtest defaults, listed as `assumption:` lines.
+- `pnpm backfill --since 2021-01-01 --full` re-downloads history from `--since` (to extend it backwards).
+
 ## Layout
 
 | File | Purpose |
 |---|---|
 | `src/tradex_engine/cli.py` | Argument parsing and wiring (settings → providers → ingestor → store) |
 | `src/tradex_engine/backfill.py` | Provider construction per venue, report formatting |
+| `src/tradex_engine/backtest_job.py` | Stored bars → simulator → metrics report |
 | `tests/` | CLI wiring tests with fake providers on in-memory SQLite |

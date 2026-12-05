@@ -102,6 +102,7 @@ def test_changed_overlap_triggers_full_refresh() -> None:
     clock.advance(D)
     report = ing.ingest(BTC, Timeframe.D1)
     assert report.full_refresh
+    assert report.refresh_reason == "history re-adjusted"
     assert provider.calls[-1][0] == T0
     assert all(b.close == Decimal(50) for b in store.bars.values())
     assert report.stored == 11
@@ -150,3 +151,19 @@ def test_bars_are_stored_when_trading_rules_are_unavailable() -> None:
     assert store.instruments == [(BTC, None)]
     warning = next(i for i in report.issues if i.rule == "no_trading_rules")
     assert "keys needed" in warning.message
+
+
+def test_full_refresh_on_request_extends_history_backwards() -> None:
+    provider, store, clock = (
+        FakeProvider([bar(d) for d in range(10)]),
+        MemoryStore(),
+        FixedClock(T0 + 10 * D),
+    )
+    late_start = Ingestor({"kraken": provider}, store, clock, T0 + 5 * D)
+    late_start.ingest(BTC, Timeframe.D1)
+    assert min(store.bars) == T0 + 5 * D
+    early = Ingestor({"kraken": provider}, store, clock, T0, full_refresh=True)
+    report = early.ingest(BTC, Timeframe.D1)
+    assert report.full_refresh
+    assert report.refresh_reason == "requested"
+    assert min(store.bars) == T0

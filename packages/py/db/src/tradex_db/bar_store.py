@@ -66,6 +66,29 @@ class SqlBarStore:
                 conn.execute(update(Instrument).where(Instrument.id == row).values(**values))
         self._ids[ref] = int(row)
 
+    def list_instruments(self) -> list[InstrumentRef]:
+        """Every registered instrument (and remember their ids for reads)."""
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(Instrument.id, Instrument.symbol, Instrument.venue, Instrument.asset_class)
+            ).all()
+        refs = []
+        for row in rows:
+            ref = InstrumentRef(row.symbol, row.venue, row.asset_class)
+            self._ids[ref] = int(row.id)
+            refs.append(ref)
+        return sorted(refs, key=str)
+
+    def instrument_spec(self, ref: InstrumentRef) -> InstrumentSpec | None:
+        """Stored trading rules, or None while unknown (then the instrument is not tradable)."""
+        with self._engine.connect() as conn:
+            row = conn.execute(select(Instrument).where(Instrument.id == self._id(ref))).one()
+        if row.tick_size is None or row.lot_step is None:
+            return None
+        return InstrumentSpec(
+            ref, row.quote_currency, row.tick_size, row.lot_step, row.min_notional, row.min_qty
+        )
+
     def latest_ts(self, ref: InstrumentRef, timeframe: Timeframe) -> datetime | None:
         stmt = select(func.max(PriceBar.ts)).where(*self._key(ref, timeframe))
         with self._engine.connect() as conn:

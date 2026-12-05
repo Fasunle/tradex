@@ -1,0 +1,18 @@
+[project]
+name = "tradex-backtest"
+version = "0.1.0"
+description = "Tradex event-driven backtester: next-bar fills, costs, stops, metrics"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "tradex-core",
+    "tradex-quant",
+    "numpy>=2.1",
+]
+
+[tool.uv.sources]
+tradex-core = { workspace = true }
+tradex-quant = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

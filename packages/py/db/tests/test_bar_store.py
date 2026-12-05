@@ -126,3 +126,16 @@ def test_instrument_without_rules_is_stored_with_nulls_and_never_erased(engine: 
         Decimal("1e-9"),
         Decimal("0.0001"),
     )
+
+
+def test_list_instruments_and_stored_spec(engine: Engine) -> None:
+    writer = SqlBarStore(engine)
+    writer.ensure_instrument(BTC, SPEC)
+    eth = InstrumentRef("ETH/USD", "kraken", AssetClass.CRYPTO)
+    writer.ensure_instrument(eth, None)
+    reader = SqlBarStore(engine)  # fresh process: learns ids from the table
+    assert reader.list_instruments() == [eth, BTC] or reader.list_instruments() == sorted(
+        [BTC, eth], key=str
+    )
+    assert reader.instrument_spec(BTC) == SPEC
+    assert reader.instrument_spec(eth) is None
