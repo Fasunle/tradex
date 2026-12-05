@@ -35,6 +35,7 @@ __all__ = [
     "LedgerBucket",
     "LedgerEntryType",
     "PriceBar",
+    "ResearchReportRow",
 ]
 
 
@@ -178,3 +179,31 @@ class PriceBar(Base):
     low: Mapped[Decimal] = mapped_column(ExactNumeric())
     close: Mapped[Decimal] = mapped_column(ExactNumeric())
     volume: Mapped[Decimal] = mapped_column(ExactNumeric())
+
+
+class ResearchReportRow(Base):
+    """Claude research reports (spec 007): one row per deep dive, append-only in practice.
+
+    ``payload`` holds the full validated ``ResearchReport``; the indexed columns are what the
+    pipeline cache (latest per symbol), the orchestrator and the scorecard query.
+    """
+
+    __tablename__ = "research_reports"
+    __table_args__ = (
+        CheckConstraint("conviction BETWEEN 1 AND 5", name="conviction_range"),
+        # Postgres only: ExactNumeric is text on SQLite (see PriceBar).
+        CheckConstraint("cost_usd >= 0", name="cost_non_negative").ddl_if(dialect="postgresql"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    as_of: Mapped[datetime] = mapped_column(UtcDateTime(), index=True)
+    model: Mapped[str] = mapped_column(String(64))
+    verdict: Mapped[str] = mapped_column(String(16))
+    conviction: Mapped[int]
+    horizon_days: Mapped[int]
+    entry_price: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    cost_usd: Mapped[Decimal] = mapped_column(ExactNumeric())
+    unverified_sources: Mapped[int] = mapped_column(default=0)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

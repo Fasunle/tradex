@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from functools import cached_property
 from typing import Any, Protocol
 
@@ -16,7 +17,7 @@ from tradex_data.adapters.edgar import Filing
 from tradex_data.provider import ProviderError
 from tradex_quant import indicators as ind
 from tradex_quant.factors import FactorScore, composite_scores, raw_factors
-from tradex_quant.regime import RegimeModel
+from tradex_quant.regime import Regime, RegimeModel
 from tradex_quant.series import PriceSeries
 from tradex_research.tools import DataUnavailableError, JsonObj
 
@@ -70,6 +71,18 @@ class StoreResearchData:
     @cached_property
     def _scores(self) -> dict[InstrumentRef, FactorScore]:
         return composite_scores(self._raw)  # ranks are cross-sectional over stored instruments
+
+    def composites(self, *, exclude: InstrumentRef | None = None) -> dict[str, float]:
+        """Composite score per symbol (the quant screen), without the benchmark."""
+        return {r.symbol: sc.composite for r, sc in self._scores.items() if r != exclude}
+
+    def last_prices(self) -> dict[str, Decimal]:
+        return {r.symbol: s.bars[-1].close for r, s in self._series.items()}
+
+    def risk_off(self) -> bool:
+        if self._benchmark is None:
+            return False
+        return self._regime.evaluate(self._benchmark).regime is Regime.RISK_OFF
 
     def quant_profile(self, symbol: str) -> JsonObj:
         s = self._get(symbol)

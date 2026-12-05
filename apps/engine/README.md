@@ -47,6 +47,9 @@ pnpm research AAPL --benchmark SPY [--no-web] [--out aapl.md]
 ```
 
 - One deep dive with Claude Opus 5.5 over the stored bars and factor ranks, plus Alpaca news (with keys), SEC filings (with `TRADEX_SEC_USER_AGENT`) and web search/fetch (`--no-web` turns them off). Prints the report: verdict, conviction, bull and bear case, invalidation, catalysts, risks, sources, cost.
+- `pnpm research:nightly --benchmark SPY [--shortlist 20] [--deep-dives 5] [--no-news] [--no-web]`: quant screen → news tagging batch (Claude Haiku 5.5, needs Alpaca news) → deep dives on the best few (skipping assets already researched today) → ranked watchlist. Risk-off halves the shortlist.
+- `pnpm scorecard --benchmark SPY [--days 180]`: hit rate and average excess return of stored reports by verdict and conviction at 5/20/60 trading days.
+- Reports are stored in `research_reports` (`pnpm db:migrate` first).
 - Spend cap: `TRADEX_RESEARCH_MONTHLY_BUDGET_USD` (150) enforced per day; every request is logged to `var/claude-spend.jsonl`. Exit code 1 when no report was produced (refusal, budget, invalid output).
 
 ## Layout
@@ -58,5 +61,7 @@ pnpm research AAPL --benchmark SPY [--no-web] [--out aapl.md]
 | `src/tradex_engine/backtest_job.py` | Stored bars → simulator → metrics report |
 | `src/tradex_engine/validation_job.py` | Walk-forward report (grids per strategy, heatmap axes) and factor study, as markdown |
 | `src/tradex_engine/research_data.py` | `ResearchData` for the agent: stored bars, factor ranks, levels, regime, news, filings |
-| `src/tradex_engine/research_job.py` | Builds the research agent (budget, sources, settings) and formats the report |
+| `src/tradex_engine/research_job.py` | Builders for the research data, budget and agent; report formatting |
+| `src/tradex_engine/research_pipeline_job.py` | DB report store, news feed, nightly watchlist and scorecard formatting |
+| `src/tradex_engine/research_cli.py` | `research`, `research-nightly`, `scorecard` subcommands |
 | `tests/` | CLI wiring tests with fake providers on in-memory SQLite |

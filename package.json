@@ -17,6 +17,8 @@
     "walkforward": "uv run python -m tradex_engine.cli walkforward",
     "factors": "uv run python -m tradex_engine.cli factors",
     "research": "uv run python -m tradex_engine.cli research",
+    "research:nightly": "uv run python -m tradex_engine.cli research-nightly",
+    "scorecard": "uv run python -m tradex_engine.cli scorecard",
     "generate:api-client": "uv run python -m tradex_api.openapi_export packages/ts/api-client/openapi.json && pnpm --filter @tradex/api-client generate",
     "lint": "pnpm lint:py && pnpm lint:ts",
     "lint:py": "uv run ruff format --check . && uv run ruff check . && uv run lint-imports",

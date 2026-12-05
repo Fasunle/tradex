@@ -34,25 +34,37 @@ def default_sources(settings: DataSettings) -> Sources:
     return Sources(news, filings)
 
 
-def build_agent(
+def build_data(
     store: SqlBarStore,
     refs: Sequence[InstrumentRef],
     *,
-    api: MessagesApi,
     clock: Clock,
-    settings: ResearchSettings,
     sources: Sources,
     benchmark: InstrumentRef | None = None,
-) -> ResearchAgent:
+) -> StoreResearchData:
     series = load_series(store, refs, Timeframe.D1)
-    data = StoreResearchData(
+    return StoreResearchData(
         series, clock, benchmark=benchmark, news=sources.news, filings=sources.filings
     )
-    budget = SpendBudget(
+
+
+def build_budget(settings: ResearchSettings, clock: Clock) -> SpendBudget:
+    """One budget per process, shared by deep dives and news tagging."""
+    return SpendBudget(
         JsonlSpendLedger(settings.research_spend_log),
         clock,
         monthly_cap=settings.research_monthly_budget_usd,
     )
+
+
+def build_agent(
+    data: StoreResearchData,
+    *,
+    api: MessagesApi,
+    clock: Clock,
+    settings: ResearchSettings,
+    budget: SpendBudget,
+) -> ResearchAgent:
     config = AgentConfig(
         model=settings.research_model,
         effort=settings.research_effort,

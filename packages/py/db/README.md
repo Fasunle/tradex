@@ -6,10 +6,11 @@ PostgreSQL 16 + TimescaleDB via SQLAlchemy 2 and Alembic.
 src/tradex_db/
 ├─ base.py          declarative base, naming conventions, MONEY/QUANTITY = NUMERIC(28,10)
 ├─ types.py         ExactNumeric (exact on SQLite too), UtcDateTime (aware UTC only)
-├─ models.py        instruments, bots, capital_ledger, audit_log, bars (PriceBar)
+├─ models.py        instruments, bots, capital_ledger, audit_log, bars (PriceBar), research_reports
 ├─ bar_store.py     SqlBarStore: ensure instrument, latest ts, idempotent upsert, range read
+├─ research_store.py SqlResearchStore: add a report, latest per symbol since, list a window
 ├─ session.py       engine/session factory from settings, ping()
-└─ migrations/      Alembic (0001_foundation, 0002_bars, 0003_instrument_rules_optional)
+└─ migrations/      Alembic (0001_foundation, 0002_bars, 0003_instrument_rules_optional, 0004_research_reports)
 alembic.ini         URL comes from TRADEX_DATABASE_URL, never from this file
 ```
 

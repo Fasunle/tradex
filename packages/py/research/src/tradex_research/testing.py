@@ -154,3 +154,44 @@ class StaticResearchData:
     def earnings_calendar(self, symbol: str) -> JsonObj:
         self._known("earnings_calendar", symbol)
         return {"next": "unknown"}
+
+
+@dataclass
+class ScriptedBatches:
+    """Batches fake: ``statuses`` are returned in order (last one repeats); ``replies`` maps a
+    custom_id to its message (None = errored/expired request)."""
+
+    replies: dict[str, Message | None] = field(default_factory=dict)
+    statuses: list[str] = field(default_factory=lambda: ["ended"])
+    submitted: list[list[dict[str, Any]]] = field(default_factory=list)
+    fail_create: Exception | None = None
+
+    def create(self, requests: list[dict[str, Any]]) -> str:
+        if self.fail_create is not None:
+            raise self.fail_create
+        self.submitted.append(copy.deepcopy(requests))
+        return f"msgbatch_{len(self.submitted)}"
+
+    def status(self, batch_id: str) -> str:
+        return self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0]
+
+    def results(self, batch_id: str) -> list[tuple[str, Message | None]]:
+        return list(self.replies.items())
+
+
+def tag_reply(
+    sentiment: str = "positive",
+    relevance: str = "high",
+    event_type: str = "earnings",
+    *,
+    catalyst: bool = True,
+    stop_reason: str = "end_turn",
+) -> Message:
+    body = {
+        "sentiment": sentiment,
+        "relevance": relevance,
+        "event_type": event_type,
+        "catalyst": catalyst,
+        "summary": "Beat estimates.",
+    }
+    return message([text(json.dumps(body))], stop_reason, usage_=usage(300, 60))

@@ -7,6 +7,7 @@ from sqlalchemy.engine import Engine
 
 from tradex_core.clock import FixedClock
 from tradex_engine.cli import main
+from tradex_engine.research_cli import ResearchDeps
 from tradex_engine.research_job import Sources
 from tradex_research.testing import ScriptedMessages, message, report_text, tool_use, usage
 
@@ -28,8 +29,7 @@ def _run(engine: Engine, argv: list[str], api: ScriptedMessages) -> tuple[int, s
         engine_factory=lambda: engine,
         out=out,
         clock=FixedClock(NOW),
-        messages_api=api,
-        research_sources=Sources(),
+        research=ResearchDeps(api=api, sources=Sources()),
     )
     return code, out.getvalue()
 

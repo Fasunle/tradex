@@ -10,6 +10,9 @@ The Claude research agent (spec 006, ADR 0003). One deep dive = a short tool-use
 | `pricing` | `TokenUsage`, `ModelPrice`, `PRICES` (Decimal, rounded up; unknown model refused) |
 | `budget` | `SpendBudget` (daily = monthly / days in month, plus the month total; reserve before every request), `JsonlSpendLedger`, `InMemorySpendLedger` |
 | `agent` | `ResearchAgent` (the loop), `AgentConfig`, `ResearchResult`/`Outcome`, `MessagesApi` port and `AnthropicMessages` adapter |
+| `tagging` | `NewsTagger` (Haiku 5.5 via the Batches API, structured tags, budget reserve/settle), `news_signals` (relevance-weighted sentiment per asset), `BatchesApi` port + `AnthropicBatches` |
+| `pipeline` | `NightlyPipeline`: shortlist → news → deep dives (per-day cache, stops at the budget) → ranked watchlist |
+| `scorecard` | Forward returns and excess vs benchmark per report; hit rate / average excess by verdict × conviction |
 | `config` | `ResearchSettings` (`TRADEX_RESEARCH_*`) |
 | `testing` | `ScriptedMessages`, message builders, `StaticResearchData` |
 
