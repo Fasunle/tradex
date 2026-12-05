@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     environment: Environment = Environment.DEV
     trading_mode: TradingMode = TradingMode.PAPER
     live_trading_confirmed: bool = False
+    # Money-path feature flag (spec 004): in live mode the risk gate rejects every entry until
+    # this is switched on. Paper and backtest always run the risk engine.
+    risk_engine_live_enabled: bool = False
 
     database_url: SecretStr = Field(
         default=SecretStr("postgresql+psycopg://tradex:tradex@127.0.0.1:5432/tradex"),

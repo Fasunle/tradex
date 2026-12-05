@@ -1,0 +1,15 @@
+[project]
+name = "tradex-capital"
+version = "0.1.0"
+description = "Tradex capital accounting: double-entry ledger, trading capital, vault, sweeps"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "tradex-core",
+]
+
+[tool.uv.sources]
+tradex-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

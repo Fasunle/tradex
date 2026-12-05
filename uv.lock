@@ -12,11 +12,13 @@ members = [
     "tradex",
     "tradex-api",
     "tradex-backtest",
+    "tradex-capital",
     "tradex-core",
     "tradex-data",
     "tradex-db",
     "tradex-engine",
     "tradex-quant",
+    "tradex-risk",
 ]
 
 [[package]]
@@ -1530,11 +1532,13 @@ source = { virtual = "." }
 dependencies = [
     { name = "tradex-api" },
     { name = "tradex-backtest" },
+    { name = "tradex-capital" },
     { name = "tradex-core" },
     { name = "tradex-data" },
     { name = "tradex-db" },
     { name = "tradex-engine" },
     { name = "tradex-quant" },
+    { name = "tradex-risk" },
 ]
 
 [package.dev-dependencies]
@@ -1557,11 +1561,13 @@ dev = [
 requires-dist = [
     { name = "tradex-api", editable = "apps/api" },
     { name = "tradex-backtest", editable = "packages/py/backtest" },
+    { name = "tradex-capital", editable = "packages/py/capital" },
     { name = "tradex-core", editable = "packages/py/core" },
     { name = "tradex-data", editable = "packages/py/data" },
     { name = "tradex-db", editable = "packages/py/db" },
     { name = "tradex-engine", editable = "apps/engine" },
     { name = "tradex-quant", editable = "packages/py/quant" },
+    { name = "tradex-risk", editable = "packages/py/risk" },
 ]
 
 [package.metadata.requires-dev]
@@ -1609,6 +1615,7 @@ dependencies = [
     { name = "numpy" },
     { name = "tradex-core" },
     { name = "tradex-quant" },
+    { name = "tradex-risk" },
 ]
 
 [package.metadata]
@@ -1616,7 +1623,19 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.1" },
     { name = "tradex-core", editable = "packages/py/core" },
     { name = "tradex-quant", editable = "packages/py/quant" },
+    { name = "tradex-risk", editable = "packages/py/risk" },
 ]
+
+[[package]]
+name = "tradex-capital"
+version = "0.1.0"
+source = { editable = "packages/py/capital" }
+dependencies = [
+    { name = "tradex-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "tradex-core", editable = "packages/py/core" }]
 
 [[package]]
 name = "tradex-core"
@@ -1678,22 +1697,43 @@ name = "tradex-engine"
 version = "0.1.0"
 source = { editable = "apps/engine" }
 dependencies = [
+    { name = "tradex-backtest" },
     { name = "tradex-core" },
     { name = "tradex-data" },
     { name = "tradex-db" },
+    { name = "tradex-quant" },
+    { name = "tradex-risk" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "tradex-backtest", editable = "packages/py/backtest" },
     { name = "tradex-core", editable = "packages/py/core" },
     { name = "tradex-data", editable = "packages/py/data" },
     { name = "tradex-db", editable = "packages/py/db" },
+    { name = "tradex-quant", editable = "packages/py/quant" },
+    { name = "tradex-risk", editable = "packages/py/risk" },
 ]
 
 [[package]]
 name = "tradex-quant"
 version = "0.1.0"
 source = { editable = "packages/py/quant" }
+dependencies = [
+    { name = "numpy" },
+    { name = "tradex-core" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=2.1" },
+    { name = "tradex-core", editable = "packages/py/core" },
+]
+
+[[package]]
+name = "tradex-risk"
+version = "0.1.0"
+source = { editable = "packages/py/risk" }
 dependencies = [
     { name = "numpy" },
     { name = "tradex-core" },

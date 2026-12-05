@@ -7,6 +7,9 @@ dependencies = [
     "tradex-core",
     "tradex-data",
     "tradex-db",
+    "tradex-quant",
+    "tradex-backtest",
+    "tradex-risk",
 ]
 
 [project.scripts]
@@ -16,6 +19,9 @@ tradex-engine = "tradex_engine.cli:main"
 tradex-core = { workspace = true }
 tradex-data = { workspace = true }
 tradex-db = { workspace = true }
+tradex-quant = { workspace = true }
+tradex-backtest = { workspace = true }
+tradex-risk = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

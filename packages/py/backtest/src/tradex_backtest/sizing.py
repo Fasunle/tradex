@@ -1,14 +1,17 @@
-"""Position sizing for backtests. The Day 4 risk engine implements the same ``Sizer`` protocol."""
+"""Position sizing for backtests. ``RiskEngineSizer`` (risk_sizer.py) sizes like paper/live."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from typing import Protocol
 
-from tradex_core.market import InstrumentSpec
+from tradex_core.market import InstrumentRef, InstrumentSpec
 from tradex_core.money import round_down_to_step
 from tradex_quant.regime import RegimeState
+from tradex_quant.series import PriceSeries
 from tradex_quant.strategy import Signal
 
 
@@ -21,6 +24,13 @@ class SizingInput:
     open_positions: int
     regime: RegimeState
     spec: InstrumentSpec
+    # Extra context for the risk-engine sizer (filled by the simulator).
+    as_of: datetime | None = None
+    holdings: Mapping[InstrumentRef, tuple[Decimal, Decimal]] = field(
+        default_factory=dict
+    )  # ref -> (quantity, market value); pending buys count at their estimated value
+    history: PriceSeries | None = None  # bars known at as_of, for volatility and liquidity
+    pending_cash: Decimal = Decimal(0)  # cash already promised to pending buys
 
 
 class Sizer(Protocol):

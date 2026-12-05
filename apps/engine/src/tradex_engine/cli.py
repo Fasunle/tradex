@@ -1,7 +1,7 @@
 """``tradex-engine`` command line.
 
     tradex-engine backfill [--timeframe 1d] [--since 2018-01-01] [--universe FILE] [--symbols ...]
-    tradex-engine backtest --strategy trend_rotation [--since 2025-06-01] [--cash 10000] ...
+    tradex-engine backtest --strategy trend_rotation [--since 2025-06-01] [--risk-level moderate]
 
 Exit code 0 when every instrument ingested, 1 when any failed, 2 on bad arguments.
 """
@@ -34,6 +34,7 @@ from tradex_engine.backfill import (
 )
 from tradex_engine.backtest_job import BacktestRequest, format_backtest, run_backtest
 from tradex_quant.strategies import REGISTRY
+from tradex_risk.limits import RiskLevel
 
 DEFAULT_SINCE = date(2018, 1, 1)
 
@@ -60,6 +61,12 @@ def _parser() -> argparse.ArgumentParser:
     bt.add_argument("--max-positions", type=int, default=5)
     bt.add_argument("--symbols", nargs="*", default=None, help="only these symbols")
     bt.add_argument("--benchmark", default=None, help="symbol for the regime filter, e.g. SPY")
+    bt.add_argument(
+        "--risk-level",
+        choices=[r.value for r in RiskLevel],
+        default=None,
+        help="size through the risk engine with this preset (default: equal weight)",
+    )
     return parser
 
 
@@ -117,6 +124,7 @@ def _backtest(
         cash=args.cash,
         max_positions=args.max_positions,
         benchmark=benchmark,
+        risk_level=RiskLevel(args.risk_level) if args.risk_level else None,
     )
     try:
         result, metrics = run_backtest(store, request)

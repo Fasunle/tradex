@@ -40,6 +40,22 @@ jobs:
         if: github.event_name == 'pull_request'
         run: uv run diff-cover coverage.xml --compare-branch=origin/${{ github.base_ref }} --fail-under=80
 
+  mutation:
+    name: Mutation testing (money paths >= 85%)
+    runs-on: ubuntu-latest   # mutmut needs fork(); it doesn't run on Windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Run mutmut on risk + capital
+        run: uv run --with "mutmut>=3.2" mutmut run --max-children 4
+      - name: Export stats
+        run: uv run --with "mutmut>=3.2" mutmut export-cicd-stats
+      - name: Mutation score gate
+        run: uv run python scripts/check_mutation.py
+
   frontend:
     name: Frontend (TypeScript) - lint, types, tests, coverage, build
     runs-on: ubuntu-latest

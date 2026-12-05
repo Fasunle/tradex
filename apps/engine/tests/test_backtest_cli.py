@@ -99,3 +99,24 @@ def test_backtest_without_bars_for_timeframe_is_a_clean_error(engine: Engine) ->
     code, text = run(["backtest", "--strategy", "pullback_mr", "--timeframe", "1h"], engine)
     assert code == 2
     assert "no stored bars" in text
+
+
+def test_backtest_with_the_risk_engine_sizer(engine: Engine) -> None:
+    code, text = run(
+        [
+            "backtest",
+            "--strategy",
+            "trend_rotation",
+            "--since",
+            "2024-09-01",
+            "--benchmark",
+            "BTC/USD",
+            "--risk-level",
+            "conservative",
+        ],
+        engine,
+    )
+    assert code == 0, text
+    assert "strategy trend_rotation" in text
+    with pytest.raises(SystemExit, match="2"):
+        run(["backtest", "--strategy", "trend_rotation", "--risk-level", "yolo"], engine)

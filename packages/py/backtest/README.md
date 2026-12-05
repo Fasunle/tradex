@@ -6,7 +6,8 @@ Event-driven backtester (spec [003](../../../ai-docs/specs/003-quant-and-backtes
 src/tradex_backtest/
 ├─ simulator.py   timeline, next-open fills, stops, time exits, Decimal accounting
 ├─ costs.py       CostModel: slippage + commission, amounts rounded against us at 10 decimals
-├─ sizing.py      Sizer protocol + EqualWeightSizer (the Day 4 risk engine plugs in here)
+├─ sizing.py      Sizer protocol + EqualWeightSizer
+├─ risk_sizer.py  RiskEngineSizer: sizes through tradex-risk exactly like paper/live
 ├─ metrics.py     total return, CAGR, Sharpe, Sortino, max drawdown, Calmar, win rate, profit factor, ...
 └─ sweep.py       parameter grids → metrics rows
 ```
@@ -21,3 +22,6 @@ src/tradex_backtest/
 Cash, fills, fees and P&L are `Decimal`. Fill prices and fees are rounded to 10 decimals **against us** (buys up, sells down, fees up). Property tests check that cash never goes negative and that final equity = initial cash + the sum of trade P&L, exactly.
 
 Default costs (conservative): stocks 5 bps slippage, no commission; crypto 10 bps slippage + 25 bps commission per side.
+
+## Sizing through the risk engine
+`RiskEngineSizer(profile)` runs every entry through `tradex_risk.RiskEngine`: same checks, same limits, same rounding as paper and live. The simulator acts as one bot owning the account. Volatility is 20-bar realized volatility, liquidity the 20-bar average dollar volume (fewer bars → rejected). Breakers use the equity seen at each decision (peak, start of day, start of ISO week). A kill switch blocks new entries for the rest of the run; open positions keep their stops (flattening is the orchestrator's job in paper/live). Signals without a stop hint are rejected. CLI: `pnpm backtest --strategy trend_rotation --risk-level moderate`.

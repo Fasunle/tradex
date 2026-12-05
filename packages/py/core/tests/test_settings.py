@@ -18,6 +18,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "TRADEX_LIVE_TRADING_CONFIRMED",
         "TRADEX_ENVIRONMENT",
         "TRADEX_DATABASE_URL",
+        "TRADEX_RISK_ENGINE_LIVE_ENABLED",
     ):
         monkeypatch.delenv(key, raising=False)
     get_settings.cache_clear()
@@ -28,6 +29,12 @@ def test_defaults_to_paper_and_dev() -> None:
     assert s.trading_mode is TradingMode.PAPER
     assert s.environment is Environment.DEV
     assert not s.is_live
+    assert not s.risk_engine_live_enabled  # money-path flag is off until you switch it on
+
+
+def test_risk_engine_live_flag_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRADEX_RISK_ENGINE_LIVE_ENABLED", "true")
+    assert Settings(_env_file=None).risk_engine_live_enabled
 
 
 def test_live_without_confirmation_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:

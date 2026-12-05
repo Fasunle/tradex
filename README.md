@@ -46,7 +46,9 @@ tradex/
 │  │  ├─ data/                   market data (Alpaca, CCXT), FRED, EDGAR, QA, ingest → README
 │  │  ├─ db/                     models, migrations, bar store          → README
 │  │  ├─ quant/                  indicators, factors, regime, strategies → README
-│  │  └─ backtest/               event-driven simulator, costs, metrics  → README
+│  │  ├─ backtest/               event-driven simulator, costs, metrics  → README
+│  │  ├─ risk/                   risk engine, breakers, risk gate, bots   → README
+│  │  └─ capital/                ledger, trading capital, vault, sweeps   → README
 │  │     (research, risk, capital, execution arrive on their build day)
 │  └─ ts/                        TypeScript packages (pnpm workspace members)
 │     ├─ api-client/             typed client generated from the API's OpenAPI schema

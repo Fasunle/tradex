@@ -11,6 +11,8 @@ dependencies = [
     "tradex-engine",
     "tradex-quant",
     "tradex-backtest",
+    "tradex-risk",
+    "tradex-capital",
 ]
 
 [tool.uv]
@@ -25,6 +27,8 @@ members = [
     "packages/py/db",
     "packages/py/quant",
     "packages/py/backtest",
+    "packages/py/risk",
+    "packages/py/capital",
 ]
 
 [tool.uv.sources]
@@ -35,6 +39,8 @@ tradex-api = { workspace = true }
 tradex-engine = { workspace = true }
 tradex-quant = { workspace = true }
 tradex-backtest = { workspace = true }
+tradex-risk = { workspace = true }
+tradex-capital = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -73,7 +79,7 @@ python_version = "3.12"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/py/core/src:packages/py/data/src:packages/py/db/src:packages/py/quant/src:packages/py/backtest/src:apps/api/src:apps/engine/src"
+mypy_path = "packages/py/core/src:packages/py/data/src:packages/py/db/src:packages/py/quant/src:packages/py/backtest/src:packages/py/risk/src:packages/py/capital/src:apps/api/src:apps/engine/src"
 explicit_package_bases = true
 exclude = ["migrations/versions/"]
 
@@ -93,7 +99,7 @@ filterwarnings = ["error"]
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
 branch = true
-source = ["packages/py/core/src", "packages/py/data/src", "packages/py/db/src", "packages/py/quant/src", "packages/py/backtest/src", "apps/api/src", "apps/engine/src"]
+source = ["packages/py/core/src", "packages/py/data/src", "packages/py/db/src", "packages/py/quant/src", "packages/py/backtest/src", "packages/py/risk/src", "packages/py/capital/src", "apps/api/src", "apps/engine/src"]
 omit = ["**/migrations/**"]
 
 [tool.coverage.report]
@@ -117,15 +123,22 @@ money_globs = [
     "packages/py/capital/src/**",
 ]
 
+# ---------------------------------------------------------------- mutmut (CI, Linux only)
+# Money paths need >= 85% mutation score (doc 10 §2a); scripts/check_mutation.py enforces it.
+[tool.mutmut]
+paths_to_mutate = ["packages/py/risk/src/", "packages/py/capital/src/"]
+tests_dir = ["packages/py/risk/tests/", "packages/py/capital/tests/"]
+do_not_mutate = ["packages/py/risk/src/tradex_risk/testing.py"]
+
 # ---------------------------------------------------------------- import-linter
 [tool.importlinter]
-root_packages = ["tradex_core", "tradex_data", "tradex_db", "tradex_quant", "tradex_backtest", "tradex_api", "tradex_engine"]
+root_packages = ["tradex_core", "tradex_data", "tradex_db", "tradex_quant", "tradex_backtest", "tradex_risk", "tradex_capital", "tradex_api", "tradex_engine"]
 
 [[tool.importlinter.contracts]]
 name = "core depends on nothing else in tradex"
 type = "forbidden"
 source_modules = ["tradex_core"]
-forbidden_modules = ["tradex_data", "tradex_db", "tradex_quant", "tradex_backtest", "tradex_api", "tradex_engine"]
+forbidden_modules = ["tradex_data", "tradex_db", "tradex_quant", "tradex_backtest", "tradex_risk", "tradex_capital", "tradex_api", "tradex_engine"]
 
 [[tool.importlinter.contracts]]
 name = "data and db are independent (wired together by apps)"
@@ -164,3 +177,14 @@ name = "backtest never touches live data, db or apps"
 type = "forbidden"
 source_modules = ["tradex_backtest"]
 forbidden_modules = ["tradex_data", "tradex_db", "tradex_api", "tradex_engine"]
+
+[[tool.importlinter.contracts]]
+name = "risk and capital are pure money-path code: core only"
+type = "forbidden"
+source_modules = ["tradex_risk", "tradex_capital"]
+forbidden_modules = ["tradex_data", "tradex_db", "tradex_quant", "tradex_backtest", "tradex_api", "tradex_engine"]
+
+[[tool.importlinter.contracts]]
+name = "risk and capital are independent"
+type = "independence"
+modules = ["tradex_risk", "tradex_capital"]

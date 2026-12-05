@@ -274,11 +274,37 @@ class Simulator:
             price = self._series[sig.ref].bars[self._known[sig.ref] - 1].close
             qty = self._sizer.size(
                 SizingInput(
-                    sig, price, equity, self._cash, self._open_count(), regime, self._specs[sig.ref]
+                    sig,
+                    price,
+                    equity,
+                    self._cash,
+                    self._open_count(),
+                    regime,
+                    self._specs[sig.ref],
+                    as_of=t,
+                    holdings=self._holdings(),
+                    history=visible[sig.ref],
+                    pending_cash=self._pending_cash(),
                 )
             )
             if qty > 0:
                 self._pending[sig.ref] = _Order(sig.ref, True, qty, t, "signal", sig)
+
+    def _holdings(self) -> dict[InstrumentRef, tuple[Decimal, Decimal]]:
+        """Positions at the last close, plus pending buys at their estimated value."""
+        out = {
+            r: (p.quantity, p.quantity * self._last_close(r)) for r, p in self._positions.items()
+        }
+        for r, o in self._pending.items():
+            if o.buy:
+                out[r] = (o.quantity, o.quantity * self._last_close(r))
+        return out
+
+    def _pending_cash(self) -> Decimal:
+        return sum(
+            (o.quantity * self._last_close(r) for r, o in self._pending.items() if o.buy),
+            Decimal(0),
+        )
 
     def _open_count(self) -> int:
         buys = sum(1 for o in self._pending.values() if o.buy)

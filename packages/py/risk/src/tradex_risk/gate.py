@@ -1,0 +1,143 @@
+"""The serialized risk gate (doc 02 §3.9): one lock for every bot.
+
+``evaluate_and_reserve`` checks a proposal against holdings **plus open reservations** and, if
+approved, reserves the exposure and cash atomically. Two bots can therefore never both pass and
+together exceed a limit. ``release`` frees a reservation when the order is rejected or
+cancelled; ``commit`` frees it once the fill shows up in the portfolio snapshot.
+
+Feature flag (spec 004): in live mode with ``live_enabled`` off, every entry is rejected.
+Paper and backtest always use the engine.
+"""
+
+from __future__ import annotations
+
+import threading
+import uuid
+from collections.abc import Callable
+from dataclasses import replace
+
+from tradex_core.settings import TradingMode
+from tradex_risk.bots import BotBook
+from tradex_risk.breakers import BreakerReset, Breakers, BreakerStatus
+from tradex_risk.engine import Exposure, RiskEngine, exposure_of
+from tradex_risk.model import (
+    Decision,
+    Intent,
+    MarketInfo,
+    Portfolio,
+    Proposal,
+    Reservation,
+)
+
+
+class RiskGate:
+    """Thread-safe front door to the risk engine. One instance per account."""
+
+    def __init__(
+        self,
+        engine: RiskEngine,
+        bots: BotBook,
+        *,
+        mode: TradingMode,
+        live_enabled: bool = False,
+        breakers: Breakers | None = None,
+        id_factory: Callable[[], str] = lambda: uuid.uuid4().hex,
+    ) -> None:
+        self._engine = engine
+        self._bots = bots
+        self._mode = mode
+        self._live_enabled = live_enabled
+        self._breakers = breakers or Breakers()
+        self._new_id = id_factory
+        self._lock = threading.Lock()
+        self._reservations: dict[str, Reservation] = {}
+
+    @property
+    def breakers(self) -> Breakers:
+        return self._breakers
+
+    @property
+    def entries_enabled(self) -> bool:
+        return self._mode is not TradingMode.LIVE or self._live_enabled
+
+    def reservations(self) -> tuple[Reservation, ...]:
+        with self._lock:
+            return tuple(self._reservations.values())
+
+    # -- the gate ----------------------------------------------------------------------------
+    def evaluate_and_reserve(
+        self, proposal: Proposal, portfolio: Portfolio, market: MarketInfo
+    ) -> Decision:
+        """Atomically decide and, for approved entries, reserve. Exits are never reserved."""
+        with self._lock:
+            status = self._breakers.evaluate(portfolio, self._engine.profile)
+            if proposal.intent is Intent.EXIT:
+                return self._engine.evaluate(
+                    proposal, portfolio, market, self._bots.get(proposal.bot_id), status
+                )
+            status = self._allocation_guard(portfolio, status)
+            decision = self._engine.evaluate(
+                proposal,
+                portfolio,
+                market,
+                self._bots.get(proposal.bot_id),
+                status,
+                exposure=self._exposure(portfolio),
+                entries_enabled=self.entries_enabled,
+            )
+            if not decision.approved:
+                return decision
+            res = Reservation(
+                self._new_id(),
+                proposal.bot_id,
+                proposal.ref,
+                proposal.cluster_key,
+                decision.quantity * proposal.entry_price,
+                decision.quantity,
+            )
+            self._reservations[res.id] = res
+            return replace(decision, reservation_id=res.id)
+
+    def release(self, reservation_id: str) -> bool:
+        """Order rejected or cancelled: free the reservation. False if it wasn't open."""
+        with self._lock:
+            return self._reservations.pop(reservation_id, None) is not None
+
+    def commit(self, reservation_id: str) -> bool:
+        """Order filled and visible in the next portfolio snapshot: drop the reservation."""
+        return self.release(reservation_id)
+
+    # -- breakers ----------------------------------------------------------------------------
+    def record_error(self) -> bool:
+        with self._lock:
+            return self._breakers.record_error(self._engine.profile)
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._breakers.record_success()
+
+    def kill(self, reason: str) -> None:
+        with self._lock:
+            self._breakers.kill(reason)
+
+    def restart(self, reason: str) -> BreakerReset:
+        with self._lock:
+            return self._breakers.restart(reason)
+
+    def reset_weekly(self, reason: str) -> BreakerReset:
+        with self._lock:
+            return self._breakers.reset_weekly(reason)
+
+    # -- internals ---------------------------------------------------------------------------
+    def _allocation_guard(self, portfolio: Portfolio, status: BreakerStatus) -> BreakerStatus:
+        """Bot allocations above trading capital (e.g. after a cap cut) block entries."""
+        if self._bots.consistent_with(portfolio.trading_capital):
+            return status
+        detail = (
+            f"bot allocations {self._bots.allocated} exceed trading capital "
+            f"{portfolio.trading_capital}; shrink the bots"
+        )
+        return replace(status, allow_entries=False, detail=f"{status.detail}; {detail}")
+
+    def _exposure(self, portfolio: Portfolio) -> Exposure:
+        return exposure_of(portfolio.holdings, tuple(self._reservations.values()))

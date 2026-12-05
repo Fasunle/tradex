@@ -8,13 +8,15 @@ from datetime import datetime
 from decimal import Decimal
 
 from tradex_backtest.metrics import Metrics, compute_metrics
+from tradex_backtest.risk_sizer import RiskEngineSizer
 from tradex_backtest.simulator import BacktestConfig, BacktestResult, Simulator
-from tradex_backtest.sizing import EqualWeightSizer
+from tradex_backtest.sizing import EqualWeightSizer, Sizer
 from tradex_core.market import InstrumentRef, Timeframe
 from tradex_db.bar_store import SqlBarStore
 from tradex_quant.regime import RegimeModel
 from tradex_quant.series import PriceSeries
 from tradex_quant.strategy import Strategy
+from tradex_risk.limits import PRESETS, RiskLevel
 
 FAR_PAST = datetime.fromisoformat("1970-01-01T00:00:00+00:00")
 FAR_FUTURE = datetime.fromisoformat("2100-01-01T00:00:00+00:00")
@@ -29,6 +31,7 @@ class BacktestRequest:
     cash: Decimal
     max_positions: int
     benchmark: InstrumentRef | None
+    risk_level: RiskLevel | None = None  # None = equal weight; else size via the risk engine
 
 
 def load_series(
@@ -56,7 +59,12 @@ def run_backtest(store: SqlBarStore, req: BacktestRequest) -> tuple[BacktestResu
         regime_model=RegimeModel() if benchmark else None,
         start=req.start,
     )
-    result = Simulator(req.strategy, series, config, EqualWeightSizer(req.max_positions)).run()
+    sizer: Sizer = (
+        RiskEngineSizer(PRESETS[req.risk_level])
+        if req.risk_level is not None
+        else EqualWeightSizer(req.max_positions)
+    )
+    result = Simulator(req.strategy, series, config, sizer).run()
     return result, compute_metrics(result)
 
 
