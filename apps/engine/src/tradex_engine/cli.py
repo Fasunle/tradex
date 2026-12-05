@@ -4,6 +4,7 @@
     tradex-engine backtest --strategy trend_rotation [--since 2025-06-01] [--risk-level moderate]
     tradex-engine walkforward --strategy trend_rotation [--train-days 730] [--out report.md]
     tradex-engine factors [--horizon 21] [--step 21] [--benchmark BTC/USD] [--out factors.md]
+    tradex-engine research AAPL [--benchmark SPY] [--no-web] [--out report.md]
 
 Exit code 0 when every instrument ingested, 1 when any failed, 2 on bad arguments.
 """
@@ -37,6 +38,7 @@ from tradex_engine.backfill import (
     format_reports,
 )
 from tradex_engine.backtest_job import BacktestRequest, format_backtest, run_backtest
+from tradex_engine.research_job import Sources, build_agent, default_sources, format_research
 from tradex_engine.validation_job import (
     DEFAULT_GRIDS,
     FactorRequest,
@@ -47,6 +49,8 @@ from tradex_engine.validation_job import (
     run_walk_forward,
 )
 from tradex_quant.strategies import REGISTRY
+from tradex_research.agent import AnthropicMessages, MessagesApi
+from tradex_research.config import ResearchSettings
 from tradex_risk.limits import RiskLevel
 
 DEFAULT_SINCE = date(2018, 1, 1)
@@ -100,6 +104,11 @@ def _parser() -> argparse.ArgumentParser:
     fs.add_argument("--horizon", type=int, default=21, help="forward return window (days)")
     fs.add_argument("--step", type=int, default=21, help="days between evaluation dates")
     fs.add_argument("--out", type=Path, default=None)
+    rs = sub.add_parser("research", help="Claude deep dive on one asset (needs Anthropic auth)")
+    rs.add_argument("symbol")
+    rs.add_argument("--benchmark", default=None, help="symbol for the regime / RS factor")
+    rs.add_argument("--no-web", action="store_true", help="no web search/fetch, our data only")
+    rs.add_argument("--out", type=Path, default=None)
     return parser
 
 
@@ -128,9 +137,15 @@ def main(
     provider_factory: ProviderFactory = default_provider,
     clock: Clock | None = None,
     out: TextIO | None = None,
+    messages_api: MessagesApi | None = None,
+    research_sources: Sources | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
     stream = _console(out or sys.stdout)
+    if args.command == "research":
+        return _research(
+            args, engine_factory, stream, clock=clock, api=messages_api, sources=research_sources
+        )
     if args.command == "backtest":
         return _backtest(args, engine_factory, stream)
     if args.command in {"walkforward", "factors"}:
@@ -243,6 +258,41 @@ def _validation(
         args.out.write_text(text, encoding="utf-8")
     stream.write(text)
     return 0
+
+
+def _research(
+    args: argparse.Namespace,
+    engine_factory: Callable[[], Engine] | None,
+    stream: TextIO,
+    *,
+    clock: Clock | None,
+    api: MessagesApi | None,
+    sources: Sources | None,
+) -> int:
+    store = _store(engine_factory)
+    symbol = args.symbol.upper()
+    refs, benchmark = _select(store, [symbol], args.benchmark)
+    if not any(r.symbol == symbol for r in refs):
+        stream.write(f"error: no stored bars for {symbol} (run backfill first)\n")
+        return 2
+    settings = ResearchSettings()
+    if args.no_web:
+        settings = settings.model_copy(update={"research_web_tools": False})
+    agent = build_agent(
+        store,
+        store.list_instruments(),  # factor ranks are cross-sectional over everything stored
+        api=api or AnthropicMessages(),
+        clock=clock or SystemClock(),
+        settings=settings,
+        sources=sources or default_sources(DataSettings()),
+        benchmark=benchmark,
+    )
+    result = agent.research(symbol)
+    text = format_research(result)
+    if args.out is not None:
+        args.out.write_text(text, encoding="utf-8")
+    stream.write(text)
+    return 0 if result.ok else 1
 
 
 if __name__ == "__main__":  # pragma: no cover - thin wrapper, main() is tested

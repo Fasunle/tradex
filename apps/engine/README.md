@@ -39,6 +39,16 @@ pnpm factors --benchmark BTC/USD [--horizon 21] [--step 21] [--out factors.md]
 - `--benchmark` turns on the regime filter (exposure halves in risk-off). Instruments without stored trading rules use backtest defaults, listed as `assumption:` lines.
 - `pnpm backfill --since 2021-01-01 --full` re-downloads history from `--since` (to extend it backwards).
 
+## Research (Claude)
+
+```bash
+ant auth login          # or set ANTHROPIC_API_KEY; Tradex never reads the key itself
+pnpm research AAPL --benchmark SPY [--no-web] [--out aapl.md]
+```
+
+- One deep dive with Claude Opus 5.5 over the stored bars and factor ranks, plus Alpaca news (with keys), SEC filings (with `TRADEX_SEC_USER_AGENT`) and web search/fetch (`--no-web` turns them off). Prints the report: verdict, conviction, bull and bear case, invalidation, catalysts, risks, sources, cost.
+- Spend cap: `TRADEX_RESEARCH_MONTHLY_BUDGET_USD` (150) enforced per day; every request is logged to `var/claude-spend.jsonl`. Exit code 1 when no report was produced (refusal, budget, invalid output).
+
 ## Layout
 
 | File | Purpose |
@@ -47,4 +57,6 @@ pnpm factors --benchmark BTC/USD [--horizon 21] [--step 21] [--out factors.md]
 | `src/tradex_engine/backfill.py` | Provider construction per venue, report formatting |
 | `src/tradex_engine/backtest_job.py` | Stored bars → simulator → metrics report |
 | `src/tradex_engine/validation_job.py` | Walk-forward report (grids per strategy, heatmap axes) and factor study, as markdown |
+| `src/tradex_engine/research_data.py` | `ResearchData` for the agent: stored bars, factor ranks, levels, regime, news, filings |
+| `src/tradex_engine/research_job.py` | Builds the research agent (budget, sources, settings) and formats the report |
 | `tests/` | CLI wiring tests with fake providers on in-memory SQLite |
