@@ -19,6 +19,7 @@ pnpm db:migrate
 pnpm backfill                           # price history for the universe (see apps/engine)
 pnpm dev:api                            # http://127.0.0.1:8000
 pnpm dev:web                            # http://localhost:3000
+pnpm engine --benchmark SPY             # paper trading loop on its schedule (needs Alpaca paper keys)
 ```
 
 ## Checks (all must pass before a PR)
@@ -38,7 +39,7 @@ Each side also runs on its own (`pnpm test:py`, `pnpm test:ts`, ...). After chan
 tradex/
 ├─ apps/                         deployable applications
 │  ├─ api/                       FastAPI service (Python)              → apps/api/README.md
-│  ├─ engine/                    jobs + CLI: backfill now, trading loop later → apps/engine/README.md
+│  ├─ engine/                    jobs + CLI: backfill, research, paper engine → apps/engine/README.md
 │  └─ web/                       Next.js dashboard (TypeScript)        → apps/web/README.md
 ├─ packages/                     shared libraries, split by language
 │  ├─ py/                        Python packages (uv workspace members)
@@ -48,8 +49,10 @@ tradex/
 │  │  ├─ quant/                  indicators, factors, regime, strategies → README
 │  │  ├─ backtest/               event-driven simulator, costs, metrics  → README
 │  │  ├─ risk/                   risk engine, breakers, risk gate, bots   → README
-│  │  └─ capital/                ledger, trading capital, vault, sweeps   → README
-│  │     (research, risk, capital, execution arrive on their build day)
+│  │  ├─ capital/                ledger, trading capital, vault, sweeps   → README
+│  │  ├─ research/               Claude research agent, nightly pipeline  → README
+│  │  ├─ execution/              orders, OMS, brokers, reconciliation     → README
+│  │  └─ orchestrator/           signals + research → risk gate → approvals/OMS → README
 │  └─ ts/                        TypeScript packages (pnpm workspace members)
 │     ├─ api-client/             typed client generated from the API's OpenAPI schema
 │     └─ config/                 shared tsconfig + Vitest coverage rules

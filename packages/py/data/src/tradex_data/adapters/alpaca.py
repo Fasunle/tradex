@@ -103,6 +103,23 @@ class AlpacaMarketData:
                 return bars
             params = {**params, "page_token": token}
 
+    def latest_price(self, ref: InstrumentRef) -> tuple[Decimal, datetime]:
+        """Latest trade price and its time (stocks need keys; crypto doesn't)."""
+        if ref.asset_class is AssetClass.EQUITY:
+            if not self.authenticated:
+                raise ConfigurationError(f"Alpaca keys needed for stock data: {_KEYS_HINT}")
+            path, params = f"/v2/stocks/{quote(ref.symbol)}/trades/latest", {"feed": self._feed}
+            trade: Any = (self._http.get_json(path, params) or {}).get("trade")
+        else:
+            payload = self._http.get_json(
+                "/v1beta3/crypto/us/latest/trades", {"symbols": ref.symbol}
+            )
+            trade = (payload.get("trades") or {}).get(ref.symbol)
+        try:
+            return Decimal(str(trade["p"])), _parse_ts(trade["t"])
+        except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
+            raise ProviderError(f"no latest trade for {ref}: {trade!r}") from exc
+
     def instrument_spec(self, ref: InstrumentRef) -> InstrumentSpec:
         _bar_path(ref)  # validates the asset class
         if ref.asset_class is AssetClass.EQUITY:

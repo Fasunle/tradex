@@ -234,3 +234,31 @@ def test_from_settings_without_keys_serves_crypto_only() -> None:
         a.fetch_bars(AAPL, Timeframe.D1, START, END)
     with pytest.raises(ConfigurationError):
         a.instrument_spec(BTC)
+
+
+def test_latest_price_for_stocks_and_crypto() -> None:
+    seen: list[httpx.Request] = []
+    a = adapter(
+        [
+            {"symbol": "AAPL", "trade": {"p": 191.37, "t": "2026-01-05T15:30:00.123Z"}},
+            {"trades": {"BTC/USD": {"p": 50123.5, "t": "2026-01-05T15:30:01Z"}}},
+        ],
+        seen,
+    )
+    price, at = a.latest_price(AAPL)
+    assert price == Decimal("191.37")
+    assert at.tzinfo is not None
+    assert seen[0].url.path == "/v2/stocks/AAPL/trades/latest"
+    assert seen[0].url.params["feed"] == "iex"
+    btc = InstrumentRef("BTC/USD", "alpaca", AssetClass.CRYPTO)
+    assert a.latest_price(btc)[0] == Decimal("50123.5")
+    assert seen[1].url.params["symbols"] == "BTC/USD"
+
+
+def test_latest_price_errors() -> None:
+    a = adapter([{"trades": {}}], [])
+    with pytest.raises(ProviderError, match="no latest trade"):
+        a.latest_price(InstrumentRef("BTC/USD", "alpaca", AssetClass.CRYPTO))
+    no_keys = AlpacaMarketData(HttpClient("https://data.test"), authenticated=False)
+    with pytest.raises(ConfigurationError):
+        no_keys.latest_price(AAPL)

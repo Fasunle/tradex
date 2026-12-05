@@ -1,0 +1,21 @@
+[project]
+name = "tradex-orchestrator"
+version = "0.1.0"
+description = "Tradex decision orchestrator: signals + research -> proposals -> risk gate -> approvals / OMS"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "tradex-core",
+    "tradex-quant",
+    "tradex-risk",
+    "tradex-execution",
+]
+
+[tool.uv.sources]
+tradex-core = { workspace = true }
+tradex-quant = { workspace = true }
+tradex-risk = { workspace = true }
+tradex-execution = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

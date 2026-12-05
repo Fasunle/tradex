@@ -1,0 +1,148 @@
+"""DB adapters for the orchestrator (spec 009): approval queue, research reports, bots."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from tradex_core.clock import Clock
+from tradex_core.market import AssetClass, InstrumentRef
+from tradex_db.models import Bot as BotRow
+from tradex_db.models import BotStatus, ProposalRow
+from tradex_db.research_store import SqlResearchStore, StoredReport
+from tradex_orchestrator.approvals import PendingProposal, ProposalStatus
+from tradex_orchestrator.autonomy import Autonomy
+from tradex_orchestrator.fusion import MAX_REPORT_AGE, ReportVerdict, ReportView
+from tradex_risk.bots import Bot
+
+_AUTONOMY = {0: Autonomy.L0, 1: Autonomy.L1, 2: Autonomy.L2}  # L3 is not supported in v1
+
+
+def _proposal(row: ProposalRow) -> PendingProposal:
+    return PendingProposal(
+        id=row.id,
+        bot_id=row.bot_id,
+        ref=InstrumentRef(row.symbol, row.venue, AssetClass(row.asset_class)),
+        quantity=row.quantity,
+        entry_price=row.entry_price,
+        stop=row.stop,
+        reason=row.reason,
+        created_at=row.created_at,
+        expires_at=row.expires_at,
+        status=ProposalStatus(row.status),
+        decided_by=row.decided_by,
+        detail=row.detail,
+        client_order_id=row.client_order_id,
+    )
+
+
+class SqlApprovalStore:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def get(self, proposal_id: str) -> PendingProposal | None:
+        with Session(self._engine) as session:
+            row = session.get(ProposalRow, proposal_id)
+            return None if row is None else _proposal(row)
+
+    def put(self, proposal: PendingProposal) -> None:
+        with Session(self._engine) as session, session.begin():
+            row = session.get(ProposalRow, proposal.id)
+            if row is None:
+                row = ProposalRow(
+                    id=proposal.id,
+                    bot_id=proposal.bot_id,
+                    symbol=proposal.ref.symbol,
+                    venue=proposal.ref.venue,
+                    asset_class=proposal.ref.asset_class.value,
+                    quantity=proposal.quantity,
+                    entry_price=proposal.entry_price,
+                    stop=proposal.stop,
+                    reason=proposal.reason[:1000],
+                    created_at=proposal.created_at,
+                    expires_at=proposal.expires_at,
+                )
+                session.add(row)
+            row.status = proposal.status.value
+            row.decided_by = proposal.decided_by
+            row.detail = proposal.detail[:500]
+            row.client_order_id = proposal.client_order_id
+
+    def pending(self) -> list[PendingProposal]:
+        query = (
+            select(ProposalRow)
+            .where(ProposalRow.status == ProposalStatus.PENDING.value)
+            .order_by(ProposalRow.created_at)
+        )
+        with Session(self._engine) as session:
+            return [_proposal(r) for r in session.scalars(query)]
+
+    def all(self) -> list[PendingProposal]:
+        with Session(self._engine) as session:
+            query = select(ProposalRow).order_by(ProposalRow.created_at)
+            return [_proposal(r) for r in session.scalars(query)]
+
+
+def report_view(stored: StoredReport) -> ReportView | None:
+    """Map a stored report; an unknown verdict counts as no report (quant-only, reduced)."""
+    try:
+        verdict = ReportVerdict(stored.verdict)
+    except ValueError:
+        return None
+    flags = stored.payload.get("red_flags")
+    return ReportView(
+        stored.symbol,
+        verdict,
+        stored.conviction,
+        len(flags) if isinstance(flags, list) else 0,
+        stored.as_of,
+        stored.horizon_days,
+    )
+
+
+@dataclass
+class DbReportSource:
+    store: SqlResearchStore
+    clock: Clock
+
+    def latest(self, symbol: str) -> ReportView | None:
+        stored = self.store.latest(symbol, self.clock.now() - MAX_REPORT_AGE)
+        return None if stored is None else report_view(stored)
+
+
+@dataclass(frozen=True, slots=True)
+class BotConfig:
+    bot: Bot
+    strategy: str
+    autonomy: Autonomy
+    params: dict[str, object]
+
+
+def load_bots(engine: Engine) -> list[BotConfig]:
+    """Running and paused bots (halted ones stay off until you resume them)."""
+    query = select(BotRow).where(BotRow.status != BotStatus.HALTED).order_by(BotRow.name)
+    out = []
+    with Session(engine) as session:
+        for row in session.scalars(query):
+            autonomy = _AUTONOMY.get(row.autonomy_level, Autonomy.L2)  # L3 runs as L2
+            out.append(
+                BotConfig(
+                    Bot(
+                        row.name,
+                        row.strategy,
+                        frozenset({row.asset_class}),
+                        row.allocation,
+                        row.max_open_positions,
+                        paused=row.status is BotStatus.PAUSED,
+                    ),
+                    row.strategy,
+                    autonomy,
+                    dict(row.params or {}),
+                )
+            )
+    return out
+
+
+__all__ = ["BotConfig", "DbReportSource", "SqlApprovalStore", "load_bots", "report_view"]

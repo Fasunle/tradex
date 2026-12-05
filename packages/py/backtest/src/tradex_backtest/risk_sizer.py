@@ -15,7 +15,7 @@ from decimal import Decimal
 import numpy as np
 
 from tradex_backtest.sizing import SizingInput
-from tradex_core.market import InstrumentRef
+from tradex_core.market import InstrumentRef, InstrumentSpec
 from tradex_quant import indicators as ind
 from tradex_quant.series import PriceSeries
 from tradex_risk.bots import Bot
@@ -27,6 +27,25 @@ from tradex_risk.model import Decision, Holding, Intent, MarketInfo, Portfolio, 
 BOT_ID = "backtest"
 VOL_WINDOW = 20
 ADV_WINDOW = 20
+
+
+def market_info(
+    hist: PriceSeries, spec: InstrumentSpec | None, price: Decimal, as_of: datetime
+) -> MarketInfo:
+    """What the risk engine needs about one instrument, from its price history. Shared by the
+    backtest sizer and the paper/live engine, so both size from the same numbers."""
+    vol = ind.realized_vol(hist.close, VOL_WINDOW, hist.periods_per_year)
+    last_vol = float(vol[-1]) if len(vol) else float("nan")
+    dollar = hist.close[-ADV_WINDOW:] * hist.volume[-ADV_WINDOW:]
+    adv = float(np.mean(dollar)) if len(dollar) >= ADV_WINDOW else float("nan")
+    return MarketInfo(
+        spec=spec,
+        last_price=price,
+        last_price_at=as_of,
+        now=as_of,
+        annual_volatility=last_vol if np.isfinite(last_vol) else None,
+        avg_dollar_volume=Decimal(str(adv)) if np.isfinite(adv) else None,
+    )
 
 
 @dataclass(slots=True)
@@ -91,23 +110,8 @@ class RiskEngineSizer:
             strength=Decimal(str(request.signal.strength)),
             regime_multiplier=Decimal(str(request.regime.exposure_multiplier)),
         )
-        market = self._market(request, request.history, request.as_of)
+        market = market_info(request.history, request.spec, request.price, request.as_of)
         status = self.breakers.evaluate(portfolio, self.profile)
         decision = engine.evaluate(proposal, portfolio, market, bot, status)
         self.decisions.append((request.signal.ref, decision))
         return decision.quantity
-
-    @staticmethod
-    def _market(request: SizingInput, hist: PriceSeries, as_of: datetime) -> MarketInfo:
-        vol = ind.realized_vol(hist.close, VOL_WINDOW, hist.periods_per_year)
-        last_vol = float(vol[-1]) if len(vol) else float("nan")
-        dollar = hist.close[-ADV_WINDOW:] * hist.volume[-ADV_WINDOW:]
-        adv = float(np.mean(dollar)) if len(dollar) >= ADV_WINDOW else float("nan")
-        return MarketInfo(
-            spec=request.spec,
-            last_price=request.price,
-            last_price_at=as_of,
-            now=as_of,
-            annual_volatility=last_vol if np.isfinite(last_vol) else None,
-            avg_dollar_volume=Decimal(str(adv)) if np.isfinite(adv) else None,
-        )

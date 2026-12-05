@@ -13,6 +13,9 @@ dependencies = [
     "tradex-research",
     "tradex-capital",
     "tradex-execution",
+    "apscheduler>=3.11,<4",
+    "redis>=5.2",
+    "tradex-orchestrator",
 ]
 
 [project.scripts]
@@ -28,6 +31,7 @@ tradex-risk = { workspace = true }
 tradex-research = { workspace = true }
 tradex-capital = { workspace = true }
 tradex-execution = { workspace = true }
+tradex-orchestrator = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

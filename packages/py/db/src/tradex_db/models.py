@@ -39,6 +39,7 @@ __all__ = [
     "LedgerEntryType",
     "OrderRow",
     "PriceBar",
+    "ProposalRow",
     "ResearchReportRow",
 ]
 
@@ -116,7 +117,7 @@ class Bot(Base):
     name: Mapped[str] = mapped_column(String(80), unique=True)
     strategy: Mapped[str] = mapped_column(String(64))
     asset_class: Mapped[AssetClass] = mapped_column(_enum(AssetClass, "bot_asset_class"))
-    allocation: Mapped[Decimal]
+    allocation: Mapped[Decimal] = mapped_column(ExactNumeric())
     allocation_currency: Mapped[str] = mapped_column(String(10))
     max_open_positions: Mapped[int] = mapped_column(default=5)
     autonomy_level: Mapped[int] = mapped_column(default=1)
@@ -298,3 +299,27 @@ class ExternalTransferRow(Base):
     currency: Mapped[str] = mapped_column(String(10))
     detected_at: Mapped[datetime] = mapped_column(UtcDateTime())
     note: Mapped[str] = mapped_column(String(200), default="")
+
+
+class ProposalRow(Base):
+    """The L1 approval queue (spec 009). ``id`` is the risk-gate reservation id, so one decision
+    can only ever be queued once. Pending rows are expired at start-up (reservations are in
+    memory and don't survive a restart)."""
+
+    __tablename__ = "proposals"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    bot_id: Mapped[str] = mapped_column(String(64), index=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    venue: Mapped[str] = mapped_column(String(32))
+    asset_class: Mapped[str] = mapped_column(String(16))
+    quantity: Mapped[Decimal] = mapped_column(ExactNumeric())
+    entry_price: Mapped[Decimal] = mapped_column(ExactNumeric())
+    stop: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    reason: Mapped[str] = mapped_column(String(1000))
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    decided_by: Mapped[str | None] = mapped_column(String(64))
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    client_order_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime())

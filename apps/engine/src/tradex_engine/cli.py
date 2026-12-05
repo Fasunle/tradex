@@ -8,6 +8,7 @@
     tradex-engine research-nightly [--shortlist 20] [--deep-dives 5] [--no-news]
     tradex-engine scorecard [--benchmark SPY] [--days 180]
     tradex-engine broker-check   (paper keys: permissions + account; refuses withdrawal keys)
+    tradex-engine run [--risk-level moderate] [--benchmark SPY]   (the 24/7 paper engine)
 
 Exit code 0 when every instrument ingested, 1 when any failed, 2 on bad arguments.
 """
@@ -34,7 +35,7 @@ from tradex_data.ingest import Ingestor
 from tradex_data.universe import load_universe
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.session import make_engine
-from tradex_engine import research_cli
+from tradex_engine import engine_cli, research_cli
 from tradex_engine.backfill import (
     ProviderFactory,
     build_providers,
@@ -115,6 +116,7 @@ def _parser() -> argparse.ArgumentParser:
     fs.add_argument("--out", type=Path, default=None)
     research_cli.add_commands(sub)
     sub.add_parser("broker-check", help="verify the broker keys (no withdrawal) and account")
+    engine_cli.add_command(sub)
     return parser
 
 
@@ -145,19 +147,39 @@ def main(
     out: TextIO | None = None,
     research: research_cli.ResearchDeps | None = None,
     broker_factory: Callable[[], Broker] | None = None,
+    engine_deps: engine_cli.EngineDeps | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
     stream = _console(out or sys.stdout)
+    if args.command == engine_cli.COMMAND:
+        deps = engine_deps or engine_cli.EngineDeps(research=_nightly(engine_factory, clock))
+        return engine_cli.run(args, engine_factory, stream, clock, deps)
     if args.command == "broker-check":
         return _broker_check(broker_factory, stream)
     if args.command in research_cli.COMMANDS:
         engine = engine_factory() if engine_factory else make_engine(Settings())
-        deps = research or research_cli.ResearchDeps()
-        return research_cli.run(args, engine, stream, clock or SystemClock(), deps)
+        research_deps = research or research_cli.ResearchDeps()
+        return research_cli.run(args, engine, stream, clock or SystemClock(), research_deps)
+    if args.command in {"backtest", "walkforward", "factors"}:
+        return _analysis(args, engine_factory, stream)
+    return _backfill(args, engine_factory, provider_factory, clock, stream)
+
+
+def _analysis(
+    args: argparse.Namespace, engine_factory: Callable[[], Engine] | None, stream: TextIO
+) -> int:
     if args.command == "backtest":
         return _backtest(args, engine_factory, stream)
-    if args.command in {"walkforward", "factors"}:
-        return _validation(args, engine_factory, stream)
+    return _validation(args, engine_factory, stream)
+
+
+def _backfill(
+    args: argparse.Namespace,
+    engine_factory: Callable[[], Engine] | None,
+    provider_factory: ProviderFactory,
+    clock: Clock | None,
+    stream: TextIO,
+) -> int:
     refs = load_universe(args.universe)
     if args.symbols:
         wanted = {s.upper() for s in args.symbols}
@@ -174,6 +196,13 @@ def main(
     reports = ingestor.run(refs, Timeframe(args.timeframe))
     stream.write(format_reports(reports))
     return 0 if all(r.ok for r in reports) else 1
+
+
+def _nightly(
+    engine_factory: Callable[[], Engine] | None, clock: Clock | None
+) -> Callable[[], object]:
+    """The research sidecar (ADR 0003): the nightly pipeline, run in-process by the scheduler."""
+    return lambda: main(["research-nightly"], engine_factory=engine_factory, clock=clock)
 
 
 def _broker_check(factory: Callable[[], Broker] | None, stream: TextIO) -> int:

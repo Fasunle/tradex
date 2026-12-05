@@ -62,6 +62,20 @@ pnpm broker-check        # paper keys: trade permission, no withdrawal, account 
 - Refuses a key that can withdraw (and, in live mode, one whose permissions can't be confirmed). Exit 0 OK, 1 refused/unreachable, 2 missing keys or live not fully enabled.
 - Orders, fills and detected transfers are stored in Postgres (`pnpm db:migrate` first; migration 0005). The OMS reloads open orders on restart and re-queries the broker before doing anything else.
 
+## Engine (paper, scheduled)
+
+```bash
+pnpm engine --benchmark SPY [--risk-level moderate]   # blocks; Ctrl-C to stop
+```
+
+- Start-up: broker key check (refuses withdrawal-capable keys), OMS sync, pending approvals expired (`restart`), reconciliation, then the scheduler.
+- Jobs (APScheduler, times US/Eastern, `max_instances=1`, `coalesce`): crypto cycle every 4 h; equities cycle 09:35 Mon–Fri; OMS sync every minute; reconciliation every 5 min; approval expiry every minute; research nightly 19:00 (the sidecar, ADR 0003); daily summary 16:15 Mon–Fri. A failing job emits `job_failed` and the others keep running.
+- Bots come from the `bots` table (halted bots are skipped; autonomy 0/1/2 = L0/L1/L2). Each trades the stored instruments of its asset classes that have trading rules.
+- Prices: Alpaca latest trade; if the feed fails, the last stored close (the risk engine's freshness check then decides).
+- Events go to the log and the Redis stream `tradex:events` (capped). Redis down → logged once as `event_stream_down`; trading continues.
+- Pending approvals are stored in `proposals` (migration 0006). Approving/rejecting comes with the API (Day 10).
+- Known limits: the equities cron does not know market holidays (the cycle then finds no new bar and the price band/freshness checks hold); sweep high-water marks are not persisted yet.
+
 ## Layout
 
 | File | Purpose |
@@ -76,4 +90,10 @@ pnpm broker-check        # paper keys: trade permission, no withdrawal, account 
 | `src/tradex_engine/research_cli.py` | `research`, `research-nightly`, `scorecard` subcommands |
 | `src/tradex_engine/execution_store.py` | `SqlOrderStore` (orders + fills), `SqlLedgerStore` (capital ledger append + rebuild), `SqlTransferLog` |
 | `src/tradex_engine/execution_wiring.py` | `build_broker` (paper unless all live switches are on), `broker_check`, `TransferRecorder` |
+| `src/tradex_engine/orchestration_store.py` | `SqlApprovalStore`, stored report → `ReportView`, `load_bots` |
+| `src/tradex_engine/market_view.py` | `StoreMarketView` (bars, live price with fallback, regime, portfolio marks) |
+| `src/tradex_engine/events.py` | Log sink, Redis stream sink (degrades when Redis is down), fan-out |
+| `src/tradex_engine/scheduler.py` | Job table and registration (no overlap, failures reported) |
+| `src/tradex_engine/runtime.py` | `build_runtime`: gate, OMS, queue, cycle, reconciler, supervisor wired over the DB |
+| `src/tradex_engine/engine_cli.py` | `run` subcommand (`pnpm engine`) |
 | `tests/` | CLI wiring tests with fake providers on in-memory SQLite |
