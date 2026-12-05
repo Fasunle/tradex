@@ -1,0 +1,130 @@
+"""Building orders from risk decisions: deterministic IDs, price bands, risk-reducing rounding."""
+
+from __future__ import annotations
+
+import hashlib
+from decimal import Decimal
+
+from tradex_core.market import AssetClass, InstrumentRef, InstrumentSpec
+from tradex_core.money import (
+    PositionSide,
+    round_down_to_step,
+    round_limit_price,
+    round_stop_price,
+)
+from tradex_execution.model import OrderRequest, OrderRole, OrderType, Side
+from tradex_risk.model import Decision
+
+PRICE_BANDS = {AssetClass.EQUITY: Decimal("0.005"), AssetClass.CRYPTO: Decimal("0.01")}
+MAX_ID_LEN = 48  # Alpaca allows 128; short IDs keep logs readable
+BRACKET_SUFFIX = "-sl"
+
+
+class OrderBuildError(ValueError):
+    """The decision can't become a valid order (not approved, no reservation, below lot, ...)."""
+
+
+def client_order_id(*parts: str) -> str:
+    """Same inputs, same ID, on every retry and every restart: the broker deduplicates on it."""
+    digest = hashlib.sha256("|".join(parts).encode()).hexdigest()
+    return f"tx-{digest[: MAX_ID_LEN - 3]}"
+
+
+def bracket_leg_id(entry_client_order_id: str) -> str:
+    """Client id we ask the venue to give the bracket's stop leg (so its fills map to us)."""
+    return entry_client_order_id + BRACKET_SUFFIX
+
+
+def protective_stop_id(entry_client_order_id: str, filled: Decimal) -> str:
+    """Client id of the stop the OMS places for an entry's filled quantity."""
+    return client_order_id(entry_client_order_id, "stop", str(filled))
+
+
+def band(ref: InstrumentRef, override: Decimal | None = None) -> Decimal:
+    return override if override is not None else PRICE_BANDS[ref.asset_class]
+
+
+def build_entry(
+    decision: Decision,
+    *,
+    bot_id: str,
+    spec: InstrumentSpec,
+    last_price: Decimal,
+    price_band: Decimal | None = None,
+) -> OrderRequest:
+    """A buy limit at most ``band`` above the last price, with the decision's stop attached."""
+    if not decision.approved or decision.reservation_id is None:
+        raise OrderBuildError("only approved decisions with a reservation become orders")
+    quantity = round_down_to_step(decision.quantity, spec.lot_step)
+    if quantity <= 0:
+        raise OrderBuildError("quantity rounds to zero")
+    limit = round_limit_price(
+        last_price * (1 + band(spec.ref, price_band)), spec.tick_size, PositionSide.LONG
+    )
+    stop = None
+    if decision.stop is not None:
+        stop = round_stop_price(decision.stop, spec.tick_size, PositionSide.LONG)
+        if stop >= limit:
+            raise OrderBuildError(f"stop {stop} is not below the limit {limit}")
+    return OrderRequest(
+        client_order_id=client_order_id(bot_id, str(spec.ref), "entry", decision.reservation_id),
+        bot_id=bot_id,
+        ref=spec.ref,
+        side=Side.BUY,
+        role=OrderRole.ENTRY,
+        order_type=OrderType.LIMIT,
+        quantity=quantity,
+        limit_price=limit,
+        attach_stop=stop,
+        reservation_id=decision.reservation_id,
+    )
+
+
+def build_exit(
+    *,
+    bot_id: str,
+    spec: InstrumentSpec,
+    quantity: Decimal,
+    held: Decimal,
+    last_price: Decimal,
+    key: str,
+    price_band: Decimal | None = None,
+) -> OrderRequest:
+    """A sell limit at most ``band`` below the last price. Never more than is held."""
+    qty = round_down_to_step(min(quantity, held), spec.lot_step)
+    if qty <= 0:
+        raise OrderBuildError("nothing to sell")
+    # Exits favour getting out: the band caps slippage, rounding never sells for less.
+    limit = round_limit_price(
+        last_price * (1 - band(spec.ref, price_band)), spec.tick_size, PositionSide.SHORT
+    )
+    return OrderRequest(
+        client_order_id=client_order_id(bot_id, str(spec.ref), "exit", key),
+        bot_id=bot_id,
+        ref=spec.ref,
+        side=Side.SELL,
+        role=OrderRole.EXIT,
+        order_type=OrderType.LIMIT,
+        quantity=qty,
+        limit_price=limit,
+    )
+
+
+def build_protective_stop(
+    entry: OrderRequest, *, filled: Decimal, spec: InstrumentSpec, price_band: Decimal | None = None
+) -> OrderRequest:
+    """Stop-limit sell for the filled part of an entry (venues without bracket orders)."""
+    if entry.attach_stop is None:
+        raise OrderBuildError("entry has no stop")
+    limit = round_down_to_step(entry.attach_stop * (1 - band(spec.ref, price_band)), spec.tick_size)
+    return OrderRequest(
+        client_order_id=protective_stop_id(entry.client_order_id, filled),
+        bot_id=entry.bot_id,
+        ref=entry.ref,
+        side=Side.SELL,
+        role=OrderRole.STOP,
+        order_type=OrderType.STOP_LIMIT,
+        quantity=filled,
+        limit_price=limit,
+        stop_price=entry.attach_stop,
+    )

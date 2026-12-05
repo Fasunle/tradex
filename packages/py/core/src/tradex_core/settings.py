@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # Money-path feature flag (spec 004): in live mode the risk gate rejects every entry until
     # this is switched on. Paper and backtest always run the risk engine.
     risk_engine_live_enabled: bool = False
+    # Money-path feature flag (spec 008): a live broker can only be built when trading_mode is
+    # live, live trading is confirmed AND this is on. Paper never needs it.
+    execution_live_enabled: bool = False
 
     database_url: SecretStr = Field(
         default=SecretStr("postgresql+psycopg://tradex:tradex@127.0.0.1:5432/tradex"),

@@ -49,7 +49,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - name: Run mutmut on risk + capital
+      - name: Run mutmut on risk + capital + execution
         run: uv run --with "mutmut>=3.2" mutmut run --max-children 4
       - name: Export stats
         run: uv run --with "mutmut>=3.2" mutmut export-cicd-stats

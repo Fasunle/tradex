@@ -17,6 +17,7 @@ members = [
     "tradex-data",
     "tradex-db",
     "tradex-engine",
+    "tradex-execution",
     "tradex-quant",
     "tradex-research",
     "tradex-risk",
@@ -1601,6 +1602,7 @@ dependencies = [
     { name = "tradex-data" },
     { name = "tradex-db" },
     { name = "tradex-engine" },
+    { name = "tradex-execution" },
     { name = "tradex-quant" },
     { name = "tradex-research" },
     { name = "tradex-risk" },
@@ -1631,6 +1633,7 @@ requires-dist = [
     { name = "tradex-data", editable = "packages/py/data" },
     { name = "tradex-db", editable = "packages/py/db" },
     { name = "tradex-engine", editable = "apps/engine" },
+    { name = "tradex-execution", editable = "packages/py/execution" },
     { name = "tradex-quant", editable = "packages/py/quant" },
     { name = "tradex-research", editable = "packages/py/research" },
     { name = "tradex-risk", editable = "packages/py/risk" },
@@ -1764,9 +1767,11 @@ version = "0.1.0"
 source = { editable = "apps/engine" }
 dependencies = [
     { name = "tradex-backtest" },
+    { name = "tradex-capital" },
     { name = "tradex-core" },
     { name = "tradex-data" },
     { name = "tradex-db" },
+    { name = "tradex-execution" },
     { name = "tradex-quant" },
     { name = "tradex-research" },
     { name = "tradex-risk" },
@@ -1775,11 +1780,32 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "tradex-backtest", editable = "packages/py/backtest" },
+    { name = "tradex-capital", editable = "packages/py/capital" },
     { name = "tradex-core", editable = "packages/py/core" },
     { name = "tradex-data", editable = "packages/py/data" },
     { name = "tradex-db", editable = "packages/py/db" },
+    { name = "tradex-execution", editable = "packages/py/execution" },
     { name = "tradex-quant", editable = "packages/py/quant" },
     { name = "tradex-research", editable = "packages/py/research" },
+    { name = "tradex-risk", editable = "packages/py/risk" },
+]
+
+[[package]]
+name = "tradex-execution"
+version = "0.1.0"
+source = { editable = "packages/py/execution" }
+dependencies = [
+    { name = "httpx" },
+    { name = "tradex-capital" },
+    { name = "tradex-core" },
+    { name = "tradex-risk" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "tradex-capital", editable = "packages/py/capital" },
+    { name = "tradex-core", editable = "packages/py/core" },
     { name = "tradex-risk", editable = "packages/py/risk" },
 ]
 

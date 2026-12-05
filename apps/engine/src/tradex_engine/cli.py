@@ -7,6 +7,7 @@
     tradex-engine research AAPL [--benchmark SPY] [--no-web] [--out report.md]
     tradex-engine research-nightly [--shortlist 20] [--deep-dives 5] [--no-news]
     tradex-engine scorecard [--benchmark SPY] [--days 180]
+    tradex-engine broker-check   (paper keys: permissions + account; refuses withdrawal keys)
 
 Exit code 0 when every instrument ingested, 1 when any failed, 2 on bad arguments.
 """
@@ -41,6 +42,13 @@ from tradex_engine.backfill import (
     format_reports,
 )
 from tradex_engine.backtest_job import BacktestRequest, format_backtest, run_backtest
+from tradex_engine.execution_wiring import (
+    ExecutionConfigError,
+    broker_check,
+    build_broker,
+    format_check,
+    live_execution_allowed,
+)
 from tradex_engine.validation_job import (
     DEFAULT_GRIDS,
     FactorRequest,
@@ -50,6 +58,7 @@ from tradex_engine.validation_job import (
     run_factor_study,
     run_walk_forward,
 )
+from tradex_execution.broker import Broker
 from tradex_quant.strategies import REGISTRY
 from tradex_risk.limits import RiskLevel
 
@@ -105,6 +114,7 @@ def _parser() -> argparse.ArgumentParser:
     fs.add_argument("--step", type=int, default=21, help="days between evaluation dates")
     fs.add_argument("--out", type=Path, default=None)
     research_cli.add_commands(sub)
+    sub.add_parser("broker-check", help="verify the broker keys (no withdrawal) and account")
     return parser
 
 
@@ -134,9 +144,12 @@ def main(
     clock: Clock | None = None,
     out: TextIO | None = None,
     research: research_cli.ResearchDeps | None = None,
+    broker_factory: Callable[[], Broker] | None = None,
 ) -> int:
     args = _parser().parse_args(argv)
     stream = _console(out or sys.stdout)
+    if args.command == "broker-check":
+        return _broker_check(broker_factory, stream)
     if args.command in research_cli.COMMANDS:
         engine = engine_factory() if engine_factory else make_engine(Settings())
         deps = research or research_cli.ResearchDeps()
@@ -161,6 +174,18 @@ def main(
     reports = ingestor.run(refs, Timeframe(args.timeframe))
     stream.write(format_reports(reports))
     return 0 if all(r.ok for r in reports) else 1
+
+
+def _broker_check(factory: Callable[[], Broker] | None, stream: TextIO) -> int:
+    settings = Settings()
+    try:
+        broker = factory() if factory else build_broker(settings, DataSettings())
+    except ExecutionConfigError as exc:
+        stream.write(f"{exc}\n")
+        return 2
+    check = broker_check(broker, live=live_execution_allowed(settings))
+    stream.write(format_check(check))
+    return 0 if check.ok else 1
 
 
 def _store(engine_factory: Callable[[], Engine] | None) -> SqlBarStore:

@@ -13,6 +13,7 @@ from sqlalchemy import (
     CheckConstraint,
     Enum,
     ForeignKey,
+    Index,
     PrimaryKeyConstraint,
     String,
     UniqueConstraint,
@@ -31,9 +32,12 @@ __all__ = [
     "Bot",
     "BotStatus",
     "CapitalLedgerEntry",
+    "ExternalTransferRow",
+    "FillRow",
     "Instrument",
     "LedgerBucket",
     "LedgerEntryType",
+    "OrderRow",
     "PriceBar",
     "ResearchReportRow",
 ]
@@ -53,12 +57,19 @@ class LedgerEntryType(enum.StrEnum):
     SWEEP_TO_VAULT = "sweep_to_vault"
     UNLOCK_FROM_VAULT = "unlock_from_vault"
     ALLOCATION_CHANGE = "allocation_change"
+    # Movement kinds of tradex_capital (spec 008). The column is a plain VARCHAR(32) (non-native
+    # enum without a CHECK), so new values need no DDL change.
+    APPROVE_TO_TRADING = "approve_to_trading"
+    LOCK = "lock"
+    SWEEP = "sweep"
 
 
 class LedgerBucket(enum.StrEnum):
     TRADING = "trading"
     VAULT = "vault"
     EXTERNAL = "external"
+    PAID_OUT = "paid_out"
+    MARKET = "market"
 
 
 def _enum(e: type[enum.StrEnum], name: str) -> Enum:
@@ -127,7 +138,10 @@ class CapitalLedgerEntry(Base):
     """
 
     __tablename__ = "capital_ledger"
-    __table_args__ = (CheckConstraint("amount <> 0", name="amount_non_zero"),)
+    __table_args__ = (
+        CheckConstraint("amount <> 0", name="amount_non_zero"),
+        Index("ix_capital_ledger_venue_seq", "venue", "seq", "bucket", "currency", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     entry_group_id: Mapped[uuid.UUID] = mapped_column(Uuid, index=True)
@@ -135,11 +149,15 @@ class CapitalLedgerEntry(Base):
     bucket: Mapped[LedgerBucket] = mapped_column(_enum(LedgerBucket, "ledger_bucket"))
     venue: Mapped[str] = mapped_column(String(32))
     bot_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("bots.id"))
-    amount: Mapped[Decimal]
+    amount: Mapped[Decimal] = mapped_column(ExactNumeric())
     currency: Mapped[str] = mapped_column(String(10))
     reference: Mapped[str | None] = mapped_column(String(128))
     approved_by: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Since 0005: the movement's sequence number per venue and when it happened, so a
+    # CapitalBook can be rebuilt from the table. Old rows have NULLs.
+    seq: Mapped[int | None]
+    occurred_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
 
 
 class AuditLog(Base):
@@ -207,3 +225,76 @@ class ResearchReportRow(Base):
     unverified_sources: Mapped[int] = mapped_column(default=0)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class OrderRow(Base):
+    """Orders the OMS sent (spec 008). ``client_order_id`` is unique: the database is the last
+    line of defence against sending one decision twice. Aggregates are kept in step with
+    ``fills``; the OMS reloads open orders from here on restart."""
+
+    __tablename__ = "orders"
+    __table_args__ = (
+        # Postgres only: ExactNumeric is text on SQLite (see PriceBar).
+        CheckConstraint("quantity > 0", name="quantity_positive").ddl_if(dialect="postgresql"),
+        CheckConstraint(
+            "filled_quantity >= 0 AND filled_quantity <= quantity", name="filled_within_quantity"
+        ).ddl_if(dialect="postgresql"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_order_id: Mapped[str] = mapped_column(String(64), unique=True)
+    bot_id: Mapped[str] = mapped_column(String(64), index=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    venue: Mapped[str] = mapped_column(String(32))
+    asset_class: Mapped[str] = mapped_column(String(16))
+    side: Mapped[str] = mapped_column(String(8))
+    role: Mapped[str] = mapped_column(String(8))
+    order_type: Mapped[str] = mapped_column(String(16))
+    quantity: Mapped[Decimal] = mapped_column(ExactNumeric())
+    limit_price: Mapped[Decimal] = mapped_column(ExactNumeric())
+    stop_price: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    attach_stop: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    reservation_id: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    broker_order_id: Mapped[str | None] = mapped_column(String(64))
+    filled_quantity: Mapped[Decimal] = mapped_column(ExactNumeric())
+    notional_filled: Mapped[Decimal] = mapped_column(ExactNumeric())
+    fees: Mapped[Decimal] = mapped_column(ExactNumeric())
+    detail: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class FillRow(Base):
+    """Broker fills. ``fill_id`` is unique, so a fill replayed by the broker is stored once."""
+
+    __tablename__ = "fills"
+    __table_args__ = (
+        CheckConstraint("quantity > 0 AND price > 0 AND fee >= 0", name="sane").ddl_if(
+            dialect="postgresql"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    fill_id: Mapped[str] = mapped_column(String(64), unique=True)
+    client_order_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("orders.client_order_id"), index=True
+    )
+    quantity: Mapped[Decimal] = mapped_column(ExactNumeric())
+    price: Mapped[Decimal] = mapped_column(ExactNumeric())
+    fee: Mapped[Decimal] = mapped_column(ExactNumeric())
+    at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class ExternalTransferRow(Base):
+    """Deposits/withdrawals detected by balance reconciliation (positive = deposit)."""
+
+    __tablename__ = "external_transfers"
+    __table_args__ = (CheckConstraint("amount <> 0", name="amount_non_zero"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    venue: Mapped[str] = mapped_column(String(32))
+    amount: Mapped[Decimal] = mapped_column(ExactNumeric())
+    currency: Mapped[str] = mapped_column(String(10))
+    detected_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    note: Mapped[str] = mapped_column(String(200), default="")

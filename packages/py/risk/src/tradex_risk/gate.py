@@ -128,6 +128,14 @@ class RiskGate:
         with self._lock:
             return self._breakers.reset_weekly(reason)
 
+    def halt_reconciliation(self, detail: str) -> None:
+        with self._lock:
+            self._breakers.halt_reconciliation(detail)
+
+    def reset_reconciliation(self, reason: str) -> BreakerReset:
+        with self._lock:
+            return self._breakers.reset_reconciliation(reason)
+
     # -- internals ---------------------------------------------------------------------------
     def _allocation_guard(self, portfolio: Portfolio, status: BreakerStatus) -> BreakerStatus:
         """Bot allocations above trading capital (e.g. after a cap cut) block entries."""

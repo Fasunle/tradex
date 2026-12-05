@@ -31,6 +31,7 @@ class BreakerKind(enum.StrEnum):
     CUT = "drawdown_cut"
     KILL = "kill_switch"
     ERRORS = "error_halt"
+    RECONCILIATION = "reconciliation"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +67,7 @@ class Breakers:
         self._rebase_peak = False
         self._week_override: tuple[Decimal, Decimal] | None = None  # (week start seen, base)
         self._rebase_week = False
+        self._reconcile: list[str] = []  # books != broker: entries stop until a manual reset
 
     @property
     def killed(self) -> bool:
@@ -74,6 +76,10 @@ class Breakers:
     @property
     def halted(self) -> bool:
         return self._halted
+
+    @property
+    def reconciliation_halted(self) -> bool:
+        return bool(self._reconcile)
 
     def drawdown(self, portfolio: Portfolio) -> Decimal:
         peak = self._update_peak(portfolio)
@@ -113,6 +119,9 @@ class Breakers:
         if self._halted:
             tripped.append(BreakerKind.ERRORS)
             notes.append(f"halted after {self._errors} errors")
+        if self._reconcile:
+            tripped.append(BreakerKind.RECONCILIATION)
+            notes.append("reconciliation mismatch: " + " | ".join(self._reconcile))
         if _loss(self._week_base(portfolio), portfolio.equity) >= profile.weekly_loss:
             self._weekly_latched = True
         if self._weekly_latched:
@@ -127,7 +136,13 @@ class Breakers:
             tripped.append(BreakerKind.CUT)
             notes.append(f"drawdown {drawdown:.2%}: sizes halved")
             multiplier = CUT_MULTIPLIER
-        blocking = {BreakerKind.KILL, BreakerKind.ERRORS, BreakerKind.WEEKLY, BreakerKind.DAILY}
+        blocking = {
+            BreakerKind.KILL,
+            BreakerKind.ERRORS,
+            BreakerKind.RECONCILIATION,
+            BreakerKind.WEEKLY,
+            BreakerKind.DAILY,
+        }
         allow = not blocking.intersection(tripped)
         return BreakerStatus(allow, multiplier, tuple(tripped), "; ".join(notes) or "ok", fired)
 
@@ -148,6 +163,10 @@ class Breakers:
         """Manual kill switch (dashboard / Telegram)."""
         self._killed = _check_reason(reason)
 
+    def halt_reconciliation(self, detail: str) -> None:
+        """Our books disagree with the broker (positions or cash): stop entries (spec 008)."""
+        self._reconcile.append(detail)
+
     # -- manual resets (need a written reason, stored in the audit log by the caller) --------
     def restart(self, reason: str) -> BreakerReset:
         """Clear the kill switch and error halt. Drawdown is measured from equity at restart."""
@@ -157,6 +176,12 @@ class Breakers:
         self._errors = 0
         self._rebase_peak = True
         return BreakerReset(BreakerKind.KILL, text)
+
+    def reset_reconciliation(self, reason: str) -> BreakerReset:
+        """Clear a reconciliation halt after the books were checked. ``restart`` doesn't."""
+        text = _check_reason(reason)
+        self._reconcile.clear()
+        return BreakerReset(BreakerKind.RECONCILIATION, text)
 
     def reset_weekly(self, reason: str) -> BreakerReset:
         """Clear the weekly latch; the rest of the week is measured from equity at reset."""

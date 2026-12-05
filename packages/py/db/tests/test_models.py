@@ -5,6 +5,7 @@ from sqlalchemy.schema import CheckConstraint
 
 from tradex_db import models  # noqa: F401
 from tradex_db.base import Base
+from tradex_db.types import ExactNumeric
 
 
 def test_expected_foundation_tables_exist() -> None:
@@ -25,9 +26,20 @@ def test_money_columns_are_exact_numeric() -> None:
         ("instruments", "tick_size"),
         ("instruments", "lot_step"),
         ("instruments", "min_notional"),
+        ("orders", "quantity"),
+        ("orders", "limit_price"),
+        ("orders", "filled_quantity"),
+        ("orders", "notional_filled"),
+        ("orders", "fees"),
+        ("fills", "quantity"),
+        ("fills", "price"),
+        ("fills", "fee"),
+        ("external_transfers", "amount"),
     ]
     for table, col in money_cols:
         t = Base.metadata.tables[table].c[col].type
+        if isinstance(t, ExactNumeric):  # NUMERIC(28,10) on Postgres, exact text on SQLite
+            t = t.impl
         assert isinstance(t, Numeric)
         assert t.asdecimal
         assert t.scale is not None

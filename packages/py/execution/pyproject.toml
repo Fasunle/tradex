@@ -1,0 +1,20 @@
+[project]
+name = "tradex-execution"
+version = "0.1.0"
+description = "Tradex execution: orders, OMS, broker adapters, reconciliation (money path)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "tradex-core",
+    "tradex-risk",
+    "tradex-capital",
+    "httpx>=0.28",
+]
+
+[tool.uv.sources]
+tradex-core = { workspace = true }
+tradex-risk = { workspace = true }
+tradex-capital = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"

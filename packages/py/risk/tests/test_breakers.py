@@ -130,3 +130,28 @@ def test_weekly_reset_at_zero_equity_falls_back_to_week_start() -> None:
     b.reset_weekly(REASON)
     s = b.evaluate(portfolio("0", cash="0", week="100000", day="100000", peak="100000"), P)
     assert BreakerKind.WEEKLY in s.tripped
+
+
+def test_reconciliation_mismatch_blocks_entries_until_reset_with_a_reason() -> None:
+    b = Breakers()
+    b.halt_reconciliation("BTC/USD: ours 0.5, broker 0.4")
+    s = b.evaluate(portfolio(), P)
+    assert not s.allow_entries
+    assert s.tripped == (BreakerKind.RECONCILIATION,)
+    assert "BTC/USD: ours 0.5, broker 0.4" in s.detail
+    b.halt_reconciliation("second mismatch keeps the first detail too")
+    assert "second mismatch" in b.evaluate(portfolio(), P).detail
+    with pytest.raises(ValueError, match="reason"):
+        b.reset_reconciliation("ok")
+    reset = b.reset_reconciliation(REASON)
+    assert reset.kind is BreakerKind.RECONCILIATION
+    assert b.evaluate(portfolio(), P).allow_entries
+    assert not b.reconciliation_halted
+
+
+def test_restart_does_not_clear_a_reconciliation_halt() -> None:
+    b = Breakers()
+    b.halt_reconciliation("cash differs by 250.00")
+    b.restart(REASON)
+    assert b.reconciliation_halted
+    assert not b.evaluate(portfolio(), P).allow_entries

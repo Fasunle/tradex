@@ -1,6 +1,6 @@
-# 0003 — Research agent runs as a self-hosted Messages API loop
+# 0003 — Research agent: self-hosted Messages API loop, run as a sidecar
 
-Status: proposed (needs your OK: it changes the doc 07 D5 default) · Date: 2026-12-05
+Status: accepted 2026-12-05 (your suggestion: a sidecar that starts in the same process and can be split out later) · Date: 2026-12-05
 
 ## Context
 Doc 07 D5 defaulted to Claude Managed Agents for the research agent and named a self-hosted loop on the Messages API as the alternative. Building Day 6 showed what each option means here:
@@ -11,6 +11,12 @@ Doc 07 D5 defaulted to Claude Managed Agents for the research agent and named a 
 
 ## Decision
 Run the research agent as a manual tool-use loop on the Messages API inside the engine (`tradex_research.ResearchAgent`), using `claude-opus-5-5`, structured outputs for the report, Anthropic's web search/fetch server tools, and prompt caching. The loop is behind the `MessagesApi` port, so a Managed Agents runner can be added later without touching tools, prompts, the report schema or the budget.
+
+### Sidecar boundary
+The research engine is a sidecar to the trading engine:
+- **Now:** it runs in the engine's process (its own CLI commands and, from Day 9, its own scheduler jobs).
+- **Contract:** it talks to the rest of Tradex only through the database: it reads bars/instruments and writes `research_reports`, and it keeps its own spend ledger. It never calls the orchestrator, risk, capital or execution code (import-linter forbids it), and the orchestrator reads reports only from `research_reports`.
+- **Later:** moving it to its own process or container is a deployment change (a second entrypoint/compose service with the same image), not a code change. A crash or a slow Claude call then can't touch trading at all.
 
 ## Consequences
 - One deployment, one spend ledger, offline tests, easy local debugging.

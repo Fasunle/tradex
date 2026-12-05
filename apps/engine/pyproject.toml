@@ -1,7 +1,7 @@
 [project]
 name = "tradex-engine"
 version = "0.1.0"
-description = "Tradex engine: scheduled jobs and CLI (backfill, backtests, validation, research; execution later)"
+description = "Tradex engine: scheduled jobs and CLI (backfill, backtests, validation, research, execution)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "tradex-core",
@@ -11,6 +11,8 @@ dependencies = [
     "tradex-backtest",
     "tradex-risk",
     "tradex-research",
+    "tradex-capital",
+    "tradex-execution",
 ]
 
 [project.scripts]
@@ -24,6 +26,8 @@ tradex-quant = { workspace = true }
 tradex-backtest = { workspace = true }
 tradex-risk = { workspace = true }
 tradex-research = { workspace = true }
+tradex-capital = { workspace = true }
+tradex-execution = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

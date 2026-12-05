@@ -168,3 +168,13 @@ def test_concurrent_bots_never_exceed_limits_together() -> None:
     for b in bots:
         assert sum((r.notional for r in reserved if r.bot_id == b.id), D(0)) <= b.allocation
     assert sum(1 for d in results if d.approved) == len(reserved)
+
+
+def test_reconciliation_halt_through_the_gate_blocks_entries_not_exits() -> None:
+    g = gate()
+    g.halt_reconciliation("A: ours 10, broker 9")
+    assert not g.evaluate_and_reserve(entry(), portfolio(), market()).approved
+    pf = portfolio(holdings=(holding(qty="10"),))
+    assert g.evaluate_and_reserve(exit_(), pf, market()).approved
+    assert g.reset_reconciliation(REASON).reason == REASON
+    assert g.evaluate_and_reserve(entry(), portfolio(), market()).approved
