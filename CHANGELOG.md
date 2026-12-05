@@ -9,3 +9,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - Dev infrastructure: Postgres 16 + TimescaleDB and Redis 7 via Docker Compose (localhost only).
 - Quality gates: ruff, mypy strict, pytest + hypothesis, 80% / 95% coverage gates, import-linter, pre-commit with gitleaks, GitHub Actions CI with pip-audit and bandit, Claude Code hooks.
 - SDLC scaffolding: spec/ADR templates, ADR 0001, PR template.
+- Web app `apps/web` (Next.js 16 App Router, TypeScript strict, Tailwind 4): app shell with sidebar navigation, paper-trading badge, Overview page with a live system-status card, security headers; Vitest + Testing Library with 80% coverage thresholds.
+- `@tradex/config` (shared tsconfig + Vitest coverage rules) and `@tradex/api-client` (typed client generated from the FastAPI OpenAPI schema).
+- Root `pnpm` scripts that run both sides (`pnpm check`, `lint:py|ts`, `test:py|ts`, ...); CI jobs for the frontend and for API-client drift; READMEs for every app and package.
+
+### Changed
+- Repository organized into a shared `apps/` + `packages/{py,ts}/` layout with clear language boundaries (ADR 0001 updated).
+- Claude Code stop hook also runs TypeScript types and tests when frontend files change.

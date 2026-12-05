@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   quality:
-    name: Lint, types, tests, coverage
+    name: Backend (Python) - lint, types, tests, coverage
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +39,44 @@ jobs:
       - name: Diff coverage (>= 80% of changed lines)
         if: github.event_name == 'pull_request'
         run: uv run diff-cover coverage.xml --compare-branch=origin/${{ github.base_ref }} --fail-under=80
+
+  frontend:
+    name: Frontend (TypeScript) - lint, types, tests, coverage, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint:ts
+      - name: Types
+        run: pnpm typecheck:ts
+      - name: Tests + coverage (>= 80%)
+        run: pnpm test:ts
+      - name: Build
+        run: pnpm build
+
+  api-contract:
+    name: API client is up to date with the backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: uv sync --frozen && pnpm install --frozen-lockfile
+      - run: pnpm generate:api-client
+      - name: Fail if generated files changed
+        run: git diff --exit-code -- packages/ts/api-client/openapi.json packages/ts/api-client/src/schema.ts
 
   integration:
     name: Integration tests (Postgres + Redis)

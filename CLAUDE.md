@@ -15,15 +15,19 @@ AI research & trading bot (personal use). Design docs live in `ai-docs/` (start 
 - Never merge PRs or push to `main`. Never switch anything to live trading without explicit user approval.
 
 ## Stack
-Python 3.12 (uv workspace): FastAPI, SQLAlchemy/Alembic, Postgres+TimescaleDB, Redis, APScheduler, Anthropic SDK. Web: Next.js + TypeScript + Tailwind + shadcn/ui, TradingView Lightweight Charts, ECharts. Monorepo with pnpm/Turborepo. See ai-docs/03.
+Python 3.12 (uv workspace): FastAPI, SQLAlchemy/Alembic, Postgres+TimescaleDB, Redis, APScheduler, Anthropic SDK. Web: Next.js 16 (App Router) + TypeScript + Tailwind 4, Vitest + Testing Library; charts (Lightweight Charts, ECharts) and shadcn/ui added with the dashboard pages. Monorepo: uv workspace (Python) + pnpm/Turborepo (TS). See ai-docs/03.
 
-## Commands
-- Install: `uv sync` · Infra: `docker compose -f infra/docker-compose.dev.yml up -d --wait` · Migrate: `uv run alembic -c packages/py/db/alembic.ini upgrade head`
-- Run API: `uv run uvicorn tradex_api.main:create_app --factory --reload --host 127.0.0.1 --port 8000`
-- Tests + coverage: `uv run pytest --cov --cov-report=json && uv run python scripts/check_coverage.py`
-- Integration tests (needs docker): `uv run pytest -m integration`
-- Lint/format: `uv run ruff format . && uv run ruff check .` · Types: `uv run mypy packages/py apps/api scripts` · Imports: `uv run lint-imports`
-- New package: add under `packages/py/<name>/` (src layout, `tradex_<name>`), register in root `pyproject.toml` (workspace members, sources, coverage source, import-linter) and money globs if it handles money.
+## Commands (run from the repo root; see README for the full table)
+- Setup: `pnpm setup` · Infra: `pnpm dev:infra` · Migrate: `pnpm db:migrate`
+- Run: `pnpm dev:api` (FastAPI :8000) · `pnpm dev:web` (Next.js :3000)
+- All checks: `pnpm check` · Per side: `pnpm lint:py|lint:ts`, `pnpm typecheck:py|typecheck:ts`, `pnpm test:py|test:ts` · Integration: `pnpm test:integration`
+- After changing API endpoints/models: `pnpm generate:api-client` (never edit `packages/ts/api-client/openapi.json` or `src/schema.ts` by hand)
+
+## Layout rules
+- Python lives only in `apps/api`, `apps/engine`, `packages/py/*`, `scripts`. TypeScript lives only in `apps/web`, `packages/ts/*`. Don't mix them.
+- New Python package: `packages/py/<name>/` (src layout, `tradex_<name>`), register it in the root `pyproject.toml` (workspace members, sources, coverage source, import-linter; money globs if it handles money) and give it a README.
+- New TS package: `packages/ts/<name>/`, `@tradex/<name>`, extend `@tradex/config` tsconfig + Vitest coverage, add a README.
+- Web app: thin pages in `src/app`, UI in `src/components/<feature>/`, data/config in `src/lib/`, tests next to the code. Backend calls only through `@tradex/api-client`.
 - Hooks (`.claude/settings.json`): ruff runs after each edit; the full suite + coverage gates run before a task can finish.
 
 ## Conventions

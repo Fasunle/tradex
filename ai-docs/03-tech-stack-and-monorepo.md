@@ -77,8 +77,8 @@ tradex/
 │  │  ├─ backtest/               # event-driven simulator, walk-forward, metrics, reports
 │  │  └─ db/                     # SQLAlchemy models, Alembic migrations, repositories
 │  └─ ts/
-│     ├─ api-client/             # generated from FastAPI OpenAPI
-│     └─ config/                 # shared eslint/tsconfig/tailwind presets
+│     ├─ api-client/             # generated from FastAPI OpenAPI (typed client)
+│     └─ config/                 # shared tsconfig + Vitest coverage rules
 ├─ infra/
 │  ├─ docker/                    # Dockerfiles
 │  ├─ docker-compose.yml         # postgres+timescale, redis, api, engine, web

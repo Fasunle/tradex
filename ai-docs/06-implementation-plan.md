@@ -82,7 +82,7 @@ Realism check: two weeks is enough to build this **well** only if scope stays fi
 - Generate the TS client.
 
 **Day 11: Dashboard I**
-- Next.js app shell, auth, Goal/Risk wizard with feasibility output, Portfolio overview (equity vs benchmark, drawdown, positions, goal progress), Proposals inbox with approve/reject and the full thesis.
+- (The Next.js app, app shell, shared TS config and generated API client already exist from Day 1.) Auth, shadcn/ui setup, Goal/Risk wizard with feasibility output, Portfolio overview (equity vs benchmark, drawdown, positions, goal progress), Proposals inbox with approve/reject and the full thesis.
 
 **Day 12: Dashboard II: analytics + crypto**
 - **Bots overview + bot detail pages** (doc 02 §3.9): live status cards, open positions with live P&L and stop/target distance, live event feed, per-bot pause/flatten.

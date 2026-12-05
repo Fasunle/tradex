@@ -32,5 +32,14 @@ Spec: [001-foundation](../specs/001-foundation.md) · ADR: [0001](../adr/0001-mo
 - Env var names use the `TRADEX_` prefix (e.g. `TRADEX_TRADING_MODE`).
 - Domain tables beyond the foundation are added by the feature that owns them (spec per feature).
 
+## Restructure (same day, after review)
+Feedback: the repo was disorganized (Python and Node config mixed, no Next.js setup). Fixed:
+- Shared `apps/` + `packages/{py,ts}/` layout (user's choice); Python and TypeScript never share a folder.
+- **Next.js app scaffolded now** (not Day 11): organized `src/app` (thin routes), `src/components/<feature>`, `src/lib`, tests next to the code. Overview page shows live backend status, verified end to end against the running API.
+- `@tradex/config` and `@tradex/api-client` (generated from OpenAPI; CI fails if stale).
+- Root scripts run both sides; README per app/package; CI frontend + API-contract jobs; stop hook covers TS.
+- Results: Python 124 tests, TS 24 tests, both 100% coverage; lint, types and `next build` clean.
+- Note: the Next.js generator picked ESLint 10; some Next lint plugins only declare support up to ESLint 9 (peer warnings). Linting works; revisit if a plugin breaks.
+
 ## Open / next
 - Day 2: data layer (market-data interface, Alpaca + CCXT adapters, FRED/EDGAR, backfill, data QA, universe).

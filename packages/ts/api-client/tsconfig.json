@@ -1,0 +1,4 @@
+{
+  "extends": "@tradex/config/tsconfig/library.json",
+  "include": ["src", "tests", "vitest.config.ts"]
+}

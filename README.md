@@ -7,38 +7,52 @@ Design docs: [`ai-docs/`](ai-docs/README.md). Project rules: [`CLAUDE.md`](CLAUD
 ## Requirements
 - [uv](https://docs.astral.sh/uv/) (installs Python 3.12 for you)
 - Docker (Postgres + TimescaleDB, Redis)
-- Node 20+ and pnpm (only for the web app, from Day 11)
+- Node 20+ with corepack (`corepack enable` gives you the pinned pnpm)
 
 ## Quick start
 ```bash
-cp .env.example .env                                    # never commit .env
-uv sync                                                 # install the Python workspace
-docker compose -f infra/docker-compose.dev.yml up -d --wait
-uv run alembic -c packages/py/db/alembic.ini upgrade head
-uv run uvicorn tradex_api.main:create_app --factory --reload --host 127.0.0.1 --port 8000
-# open http://127.0.0.1:8000/health and /ready
+cp .env.example .env                    # backend config, never commit .env
+cp apps/web/.env.example apps/web/.env.local
+pnpm setup                              # uv sync + pnpm install
+pnpm dev:infra                          # Postgres + TimescaleDB, Redis (docker)
+pnpm db:migrate
+pnpm dev:api                            # http://127.0.0.1:8000
+pnpm dev:web                            # http://localhost:3000
 ```
 
 ## Checks (all must pass before a PR)
-```bash
-uv run ruff format --check . && uv run ruff check .     # format + lint
-uv run mypy packages/py apps/api scripts                # types (strict)
-uv run lint-imports                                     # package dependency rules
-uv run pytest --cov --cov-report=json                   # tests, >= 80% coverage
-uv run python scripts/check_coverage.py                 # 80% per package, 95% money paths
-uv run pytest -m integration                            # needs the docker services
-uv run pre-commit install                               # once: run checks on every commit
-```
+| Command | Backend (Python) | Frontend (TypeScript) |
+|---|---|---|
+| `pnpm lint` | ruff format + lint, import-linter | ESLint (Next.js rules) |
+| `pnpm typecheck` | mypy strict | `tsc --noEmit` (strict) |
+| `pnpm test` | pytest, ≥ 80% coverage, 95% money paths | Vitest, ≥ 80% coverage |
+| `pnpm test:integration` | migrations + DB against docker services | |
+| `pnpm build` | | `next build` |
+| `pnpm check` | everything above except integration | |
 
-## Layout
+Each side also runs on its own (`pnpm test:py`, `pnpm test:ts`, ...). After changing API endpoints, run `pnpm generate:api-client`; CI fails if the generated client is stale. Run `uv run pre-commit install` once to check every commit.
+
+## Repository layout
 ```
-apps/api/            FastAPI service
-packages/py/core/    settings, logging (secret redaction), clock, Money types, audit hashing
-packages/py/db/      SQLAlchemy models, Alembic migrations
-infra/               docker compose
-scripts/             coverage gate, Claude Code hooks
-ai-docs/             design docs, specs, ADRs, progress notes
+tradex/
+├─ apps/                         deployable applications
+│  ├─ api/                       FastAPI service (Python)              → apps/api/README.md
+│  ├─ engine/                    trading engine worker (Python, Day 8–9)
+│  └─ web/                       Next.js dashboard (TypeScript)        → apps/web/README.md
+├─ packages/                     shared libraries, split by language
+│  ├─ py/                        Python packages (uv workspace members)
+│  │  ├─ core/                   settings, logging, clock, Money, audit → README
+│  │  └─ db/                     models, migrations                     → README
+│  │     (data, quant, research, risk, capital, execution, backtest arrive on their build day)
+│  └─ ts/                        TypeScript packages (pnpm workspace members)
+│     ├─ api-client/             typed client generated from the API's OpenAPI schema
+│     └─ config/                 shared tsconfig + Vitest coverage rules
+├─ infra/                        docker compose (dev); prod files on Day 14
+├─ scripts/                      repo tooling: coverage gate, Claude Code hooks
+├─ ai-docs/                      design docs, specs, ADRs, progress notes
+├─ pyproject.toml · uv.lock      Python workspace root (all Python tool config lives here)
+└─ package.json · pnpm-workspace.yaml · turbo.json · pnpm-lock.yaml   TypeScript workspace root
 ```
-Other packages (data, quant, research, risk, capital, execution, backtest) and the web app are added on the day they're built. See [ai-docs/06](ai-docs/06-implementation-plan.md).
+Python code only lives under `apps/api`, `apps/engine`, `packages/py` and `scripts`. TypeScript code only lives under `apps/web` and `packages/ts`. Each app and package has a README.
 
 > Not financial advice. Personal tool only.

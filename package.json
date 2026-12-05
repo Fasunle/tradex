@@ -1,18 +1,30 @@
 {
   "name": "tradex",
   "private": true,
+  "description": "Tradex monorepo. Python (uv) for backend apps and packages, TypeScript (pnpm + Turborepo) for the web app.",
   "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
+    "setup": "uv sync && pnpm install",
     "dev:infra": "docker compose -f infra/docker-compose.dev.yml up -d --wait",
     "dev:api": "uv run uvicorn tradex_api.main:create_app --factory --reload --host 127.0.0.1 --port 8000",
+    "dev:web": "turbo run dev --filter=@tradex/web",
     "db:migrate": "uv run alembic -c packages/py/db/alembic.ini upgrade head",
-    "test": "uv run pytest --cov --cov-report=json && uv run python scripts/check_coverage.py",
+    "generate:api-client": "uv run python -m tradex_api.openapi_export packages/ts/api-client/openapi.json && pnpm --filter @tradex/api-client generate",
+    "lint": "pnpm lint:py && pnpm lint:ts",
+    "lint:py": "uv run ruff format --check . && uv run ruff check . && uv run lint-imports",
+    "lint:ts": "turbo run lint",
+    "typecheck": "pnpm typecheck:py && pnpm typecheck:ts",
+    "typecheck:py": "uv run mypy packages/py apps/api scripts",
+    "typecheck:ts": "turbo run typecheck",
+    "test": "pnpm test:py && pnpm test:ts",
+    "test:py": "uv run pytest --cov --cov-report=json && uv run python scripts/check_coverage.py",
+    "test:ts": "turbo run test:coverage",
     "test:integration": "uv run pytest -m integration",
-    "lint": "uv run ruff format --check . && uv run ruff check . && uv run lint-imports",
-    "typecheck": "uv run mypy packages/py apps/api scripts",
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run test",
     "build": "turbo run build",
-    "test:web": "turbo run test"
+    "check": "pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "turbo": "^2.3.0"
