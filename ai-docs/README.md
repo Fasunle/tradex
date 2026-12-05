@@ -14,6 +14,8 @@ All research, architecture, and plans for Tradex live in this folder. Read them 
 | 06 | [Implementation plan](06-implementation-plan.md) | Day-by-day 2-week plan, milestones, and acceptance criteria |
 | 07 | [Decisions needed](07-decisions-needed.md) | Questions to answer before we start coding |
 | 08 | [Security](08-security.md) | Threats, controls, where each control gets built, and the pre-live checklist |
+| 09 | [Capital, funding & payouts](09-capital-funding-payouts.md) | Capital cap, profit vault, sweep rules, payouts, and the "Add funds" flow |
+| 10 | [Development workflow](10-development-workflow.md) | SDLC steps, ≥ 80% coverage gate, testing strategy, documentation standards |
 
 ## The plan in one paragraph
 

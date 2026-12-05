@@ -26,7 +26,7 @@
 | Data fetching | TanStack Query + generated client (`openapi-typescript` + `openapi-fetch`) | End-to-end types |
 | Auth | Single user: NextAuth credentials or a passkey, plus API token | It's your personal bot; keep it simple but locked down |
 | Notifications | **Telegram Bot API** (alerts + inline approve/reject buttons), SMTP email backup | |
-| Testing | pytest + hypothesis (property tests for the risk engine), Vitest + Playwright (web) | |
+| Testing | pytest + pytest-cov + hypothesis + Testcontainers + VCR, Vitest (v8 coverage) + Playwright, diff-cover | **≥ 80% coverage everywhere, ≥ 95% on risk/execution/capital, enforced in CI** (doc 10) |
 | Quality | ruff, mypy (strict for `risk` + `execution`), ESLint, Prettier, pre-commit | |
 | CI | GitHub Actions: lint, typecheck, tests, build images | |
 | Deploy | Docker Compose on a VPS; Sentry; uptime check | |

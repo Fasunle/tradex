@@ -116,6 +116,23 @@ Pure, deterministic, heavily unit-tested Python. Inputs: proposal, portfolio sta
 - **Next.js dashboard**: goals & risk setup, portfolio, research reports, trade proposals (approve/reject), backtest results, audit log, **kill switch**.
 - **Telegram bot** (recommended) for alerts and one-tap approvals on your phone; email as a backup.
 
+### 3.9 Bots, concurrent trades & real-time monitoring
+**A "bot" = one strategy × one market × its own capital allocation**, e.g. "Momentum · US stocks · $3,000" or "Mean reversion · crypto · $1,500". You can run several bots at once, and each bot can hold several positions at once.
+
+- **Per-bot controls:** capital allocation (its own capital cap), max open positions, risk per trade, autonomy level (L0–L3), schedule, and pause/resume/flatten for that bot only. Creating a bot or raising its allocation is a sensitive action (re-authentication + alert, doc 08).
+- **Two layers of limits:** each bot has its own limits, **and** the shared portfolio risk engine checks every order against account-wide limits (total exposure ≤ trading capital, correlation/sector/asset limits, daily-loss breaker). The sum of bot allocations can never exceed trading capital. Two bots can't stack up hidden risk in the same asset. If both want BTC, the combined position is capped.
+- **No race conditions on money:** bots generate signals in parallel, but every order passes one **serialized risk gate**. It atomically reserves capital and exposure before the order is sent, and releases the reservation if the order is rejected or cancelled. Two bots can never both pass the check and together exceed a limit. Property and concurrency tests cover this (doc 10 §2a).
+- **Concurrency model:** async workers per venue (IBKR, crypto exchange) and per bot, a shared OMS that respects each broker's rate limits (queued with backoff), and a Redis event bus. A crash in one bot pauses that bot and alerts you. It doesn't affect the others. Scaling path: more workers on the same server first, then move the engine to its own server, then one worker process per venue (no code change: workers are already separate).
+- **Practical limits:** the number of concurrent trades is limited by **capital and risk**, not software. More positions means smaller positions. The defaults cap open positions per bot and in total, and correlated positions count together.
+
+**Real-time monitoring**
+- **Bots overview page:** a card per bot with live status (🟢 running · 🟡 drifting · ⏸ paused · 🔴 halted), allocation used, open positions, today's P&L, health vs its backtest (doc 04 §7), and pause/flatten buttons.
+- **Bot detail page:** its open positions (live price, unrealized P&L, distance to stop/target, time in trade, the thesis), pending orders, trade history, the reasons behind each decision, and its own performance analytics.
+- **Live trade view:** each open trade on a live chart with entry, stop and target lines (crypto screen + stocks).
+- **Live event feed:** signals, risk approvals/vetoes, orders, fills, stop moves and exits as they happen, filterable by bot.
+- **Transport:** WebSocket from FastAPI fed by the Redis event bus. Prices are throttled to ~1 update/second per symbol, and order/fill events are sent immediately. Reconnects resync automatically from a snapshot, so the UI never shows stale state without a "reconnecting" banner.
+- **Alerts** (dashboard + Telegram from weeks 3–4, email backup): trade opened/closed, stop hit, bot paused or halted, limit near breach, health status change. You choose which alerts each bot sends.
+
 ## 4. Where Claude is used
 
 | Task | Pattern | Model | Notes |
@@ -144,7 +161,7 @@ Cost controls: prompt caching for the stable system prompts and tool definitions
 Crypto runs 24/7 on its own schedule (e.g. every 4h).
 
 ## 6. Data model (core tables)
-`instruments`, `bars` (Timescale hypertable), `fundamentals_pit`, `news_items`, `factor_scores`, `research_reports`, `research_scorecard`, `goals`, `risk_profiles`, `signals`, `proposals`, `risk_decisions`, `orders`, `fills`, `positions_snapshot`, `equity_curve`, `audit_log`, `llm_calls` (tokens, cost, latency).
+`bots` (strategy, market, allocation, limits, autonomy, status), `capital_reservations`, `instruments`, `bars` (Timescale hypertable), `fundamentals_pit`, `news_items`, `factor_scores`, `research_reports`, `research_scorecard`, `goals`, `risk_profiles`, `signals`, `proposals`, `risk_decisions`, `orders`, `fills`, `positions_snapshot`, `equity_curve` (all tagged with `bot_id`), `audit_log`, `llm_calls` (tokens, cost, latency).
 
 ## 7. Deployment
 - **Dev:** Windows + Docker Desktop (Postgres/Timescale, Redis), `uv` for Python, `pnpm` for JS.

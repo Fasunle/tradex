@@ -94,3 +94,5 @@ Tradex controls real money, so security is part of the design, not a final pass.
 - [ ] Server: SSH keys only, firewall, no public DB/Redis, auto-updates
 - [ ] Backup restore tested
 - [ ] Key-revocation drill done once
+- [ ] Capital cap set; cap raises/vault unlocks require re-authentication; balance reconciliation on (doc 09)
+- [ ] Option B: internal-transfer permission confirmed separate from withdrawal on each exchange where it's used

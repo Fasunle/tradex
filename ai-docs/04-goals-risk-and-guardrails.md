@@ -76,6 +76,9 @@ Live then starts at **25% of the intended capital** for 4 weeks before scaling u
 
 **Automatic demotion:** if live performance falls below the backtest's 5th-percentile expectation, or a drawdown limit is hit, the bot drops to L1 or L0 automatically and notifies you.
 
+## 5b. Capital cap & profit vault
+Total exposure can never exceed the **trading capital** you approve, whatever the account balance is. Profits are swept into a locked vault by your rules. See [doc 09](09-capital-funding-payouts.md).
+
 ## 6. Kill switch & manual controls
 - Dashboard + Telegram command: **Pause new entries**, **Flatten all**, **Halt engine**.
 - Restarting after a kill switch needs a manual confirmation plus a written reason (stored in the audit log).
@@ -84,11 +87,11 @@ Live then starts at **25% of the intended capital** for 4 weeks before scaling u
 The analytics page should answer one question at any moment: **should I keep the bot running, scale it up, scale it down, or stop it?**
 
 **Headline health panel (top of the page, updated live)**
-- A status badge for each strategy and each market: 🟢 performing as backtested · 🟡 drifting · 🔴 broken. It compares live and paper results with the backtest's expected range (rolling Sharpe, hit rate and drawdown against walk-forward confidence bands).
+- A status badge for each bot (strategy × market) and each market: 🟢 performing as backtested · 🟡 drifting · 🔴 broken. It compares live and paper results with the backtest's expected range (rolling Sharpe, hit rate and drawdown against walk-forward confidence bands).
 - Current drawdown vs your limit, today's P&L vs the daily-loss breaker, and progress toward your goal.
 - A suggested action with the reason, e.g. "Momentum (crypto) is 2.1σ below expectation over 30 trades, so consider pausing it". The bot only suggests. You decide.
 
-**Metrics (all filterable by market, strategy, asset and time range)**
+**Metrics (all filterable by bot, market, strategy, asset and time range)**
 - Returns: total, annualized, CAGR vs benchmark (SPY for stocks, BTC for crypto, DXY or carry for FX), rolling 30/90-day returns.
 - Risk: Sharpe, Sortino, Calmar, volatility, max and current drawdown, time underwater, exposure by market.
 - Trade quality: win rate, profit factor, average R-multiple, expectancy, average hold time, MAE/MFE.
