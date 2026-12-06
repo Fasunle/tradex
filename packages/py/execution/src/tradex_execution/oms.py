@@ -270,7 +270,12 @@ class OrderManager:
                 except OverfillError as exc:
                     self._gate.record_error()
                     self._events.emit(
-                        "overfill", {"client_order_id": target.client_order_id, "detail": str(exc)}
+                        "overfill",
+                        {
+                            "client_order_id": target.client_order_id,
+                            "bot_id": target.request.bot_id,
+                            "detail": str(exc),
+                        },
                     )
                     continue
                 if updated is not target:
@@ -304,7 +309,12 @@ class OrderManager:
         except IllegalTransitionError as exc:
             self._gate.record_error()
             self._events.emit(
-                "illegal_transition", {"client_order_id": order.client_order_id, "detail": str(exc)}
+                "illegal_transition",
+                {
+                    "client_order_id": order.client_order_id,
+                    "bot_id": order.request.bot_id,
+                    "detail": str(exc),
+                },
             )
             return order
         if updated is not order:
@@ -394,6 +404,10 @@ class OrderManager:
         return False
 
     # ------------------------------------------------------------------ views
+
+    def orders(self) -> list[Order]:
+        """Every order we know about (read-only view for flatten and the state snapshot)."""
+        return self._store.orders()
 
     def positions(self) -> dict[str, Decimal]:
         """Our position per symbol, from our own fills (what reconciliation compares)."""

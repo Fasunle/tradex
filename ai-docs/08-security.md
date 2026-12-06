@@ -89,7 +89,7 @@ Tradex controls real money, so security is part of the design, not a final pass.
 - [ ] Every live API key: withdrawals OFF, locked to the server's IP address, trade+read only
 - [ ] Withdrawal address/bank whitelist enabled on every account
 - [ ] Authenticator-app/hardware 2FA (not SMS) on broker, exchanges, email, GitHub, VPS
-- [ ] Dashboard 2FA on; sensitive actions require re-authentication; dashboard behind Access/Tailscale (recommended)
+- [ ] Dashboard 2FA on; sensitive actions require re-authentication; dashboard behind Access/Tailscale (recommended). *In code since spec 010 (TOTP login, re-auth, lockout, CSRF); still to do at deploy: set the secrets, create the user, Access/Tailscale.*
 - [ ] Telegram locked to your chat ID
 - [ ] Server: SSH keys only, firewall, no public DB/Redis, auto-updates
 - [ ] Backup restore tested

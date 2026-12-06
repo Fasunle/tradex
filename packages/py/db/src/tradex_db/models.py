@@ -32,8 +32,11 @@ __all__ = [
     "Bot",
     "BotStatus",
     "CapitalLedgerEntry",
+    "EngineCommandRow",
+    "EngineSnapshotRow",
     "ExternalTransferRow",
     "FillRow",
+    "GoalsRow",
     "Instrument",
     "LedgerBucket",
     "LedgerEntryType",
@@ -41,6 +44,8 @@ __all__ = [
     "PriceBar",
     "ProposalRow",
     "ResearchReportRow",
+    "SessionRow",
+    "UserRow",
 ]
 
 
@@ -166,8 +171,12 @@ class AuditLog(Base):
 
     __tablename__ = "audit_log"
 
+    # A unique prev_hash makes a fork impossible: two writers racing for the same tail can't
+    # both insert (the loser retries on the new tail). See ``tradex_db.audit_store``.
+    __table_args__ = (UniqueConstraint("prev_hash", name="uq_audit_log_prev_hash"),)
+
     id: Mapped[int] = mapped_column(primary_key=True)
-    occurred_at: Mapped[datetime]
+    occurred_at: Mapped[datetime] = mapped_column(UtcDateTime())
     actor: Mapped[str] = mapped_column(String(64))
     action: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
@@ -323,3 +332,70 @@ class ProposalRow(Base):
     client_order_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime())
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class UserRow(Base):
+    """The single dashboard user (spec 010). The TOTP secret is encrypted with a key from the
+    environment; the last accepted TOTP step blocks code reuse."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    totp_secret: Mapped[str] = mapped_column(String(255))
+    last_totp_step: Mapped[int | None]
+    failed_logins: Mapped[int] = mapped_column(default=0)
+    first_failure_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    locked_until: Mapped[datetime | None] = mapped_column(UtcDateTime())
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class SessionRow(Base):
+    """A login session. Only the SHA-256 of the cookie token is stored."""
+
+    __tablename__ = "sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    reauth_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+
+
+class EngineCommandRow(Base):
+    """A command from the API to the engine (spec 010). The engine is the only process that
+    trades; the API only inserts rows here. ``idempotency_key`` makes replays harmless."""
+
+    __tablename__ = "engine_commands"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    idempotency_key: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(32), index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    actor: Mapped[str] = mapped_column(String(64))
+    reauthenticated: Mapped[bool] = mapped_column(default=False)
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime())
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime())
+
+
+class EngineSnapshotRow(Base):
+    """Latest engine state for the API (portfolio, breakers, bots), written by the engine."""
+
+    __tablename__ = "engine_snapshots"
+
+    key: Mapped[str] = mapped_column(String(32), primary_key=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class GoalsRow(Base):
+    """Your goal and risk profile (doc 04). One row (id 1); the engine reads it at start-up."""
+
+    __tablename__ = "goals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime())

@@ -10,9 +10,11 @@ from typing import Any, TextIO
 from sqlalchemy import Engine
 
 from tradex_core.clock import Clock
+from tradex_core.market import InstrumentRef
 from tradex_data.config import DataSettings
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.research_store import SqlResearchStore
+from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine.research_job import (
     Sources,
     build_agent,
@@ -22,15 +24,19 @@ from tradex_engine.research_job import (
     format_research,
 )
 from tradex_engine.research_pipeline_job import (
+    SCORECARD_DAYS,
+    SCORECARD_KEY,
     DbReportStore,
     SourceNewsFeed,
     format_nightly,
     format_scorecard,
     run_scorecard,
+    scorecard_payload,
 )
 from tradex_research.agent import AnthropicMessages, MessagesApi
 from tradex_research.config import ResearchSettings
 from tradex_research.pipeline import NightlyPipeline, PipelineConfig
+from tradex_research.scorecard import ScorecardRow
 from tradex_research.tagging import AnthropicBatches, BatchesApi, NewsTagger
 
 COMMANDS = frozenset({"research", "research-nightly", "scorecard"})
@@ -75,7 +81,9 @@ def run(
     benchmark = next((r for r in stored if r.symbol == name), None)
     reports = SqlResearchStore(engine)
     if args.command == "scorecard":
-        rows, n = run_scorecard(bars, reports, now=clock.now(), days=args.days, benchmark=benchmark)
+        rows, n = _publish_scorecard(
+            engine, bars, reports, clock, days=args.days, benchmark=benchmark
+        )
         return _emit(
             args, stream, format_scorecard(rows, n, benchmark.symbol if benchmark else None), 0
         )
@@ -118,7 +126,25 @@ def run(
     nightly = pipeline.run(
         data.composites(exclude=benchmark), data.last_prices(), risk_off=data.risk_off()
     )
+    _publish_scorecard(engine, bars, reports, clock, days=SCORECARD_DAYS, benchmark=benchmark)
     return _emit(args, stream, format_nightly(nightly), 0)
+
+
+def _publish_scorecard(
+    engine: Engine,
+    bars: SqlBarStore,
+    reports: SqlResearchStore,
+    clock: Clock,
+    *,
+    days: int,
+    benchmark: InstrumentRef | None,
+) -> tuple[list[ScorecardRow], int]:
+    """Score the reports and store the result as a snapshot for the dashboard."""
+    now = clock.now()
+    rows, n = run_scorecard(bars, reports, now=now, days=days, benchmark=benchmark)
+    payload = scorecard_payload(rows, n, benchmark.symbol if benchmark else None)
+    SqlSnapshotStore(engine).put(SCORECARD_KEY, payload, now)
+    return rows, n
 
 
 def _emit(args: argparse.Namespace, stream: TextIO, text: str, code: int) -> int:

@@ -6,13 +6,40 @@ from collections.abc import Awaitable, Callable
 
 import anyio
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
+from tradex_api.auth.crypto import SecretBox, SecretKeyError
+from tradex_api.auth.deps import CSRF_HEADER, REAUTH_HEADER
+from tradex_api.auth.service import AuthService
+from tradex_api.commands import IDEMPOTENCY_HEADER
+from tradex_api.context import ApiContext, RateLimiter
+from tradex_api.events import RedisEventSource
 from tradex_api.health import Check, ReadinessChecks
 from tradex_api.health import router as health_router
+from tradex_api.routers import (
+    audit,
+    auth,
+    bots,
+    capital,
+    commands,
+    controls,
+    goals,
+    portfolio,
+    proposals,
+    research,
+    ws,
+)
+from tradex_api.settings import ApiSettings
+from tradex_core.clock import SystemClock
 from tradex_core.logging import configure_logging
 from tradex_core.settings import Environment, Settings, get_settings
+from tradex_db.audit_store import SqlAuditLog
+from tradex_db.commands import SqlCommandStore
 from tradex_db.session import make_engine, ping
+from tradex_db.snapshot_store import SqlSnapshotStore
+
+ROUTERS = (auth, portfolio, bots, proposals, research, capital, controls, audit, goals, commands)
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -43,9 +70,40 @@ def default_checks(settings: Settings) -> ReadinessChecks:
     return ReadinessChecks(checks=checks)
 
 
-def create_app(settings: Settings | None = None, checks: ReadinessChecks | None = None) -> FastAPI:
+def default_context(settings: Settings, api: ApiSettings | None = None) -> ApiContext:
+    """The production wiring: Postgres, Redis, the system clock."""
+    api = api or ApiSettings()
+    db = make_engine(settings)
+    clock = SystemClock()
+    audit_log = SqlAuditLog(db)
+    key = api.totp_key.get_secret_value() if api.totp_key else None
+    try:
+        service: AuthService | None = AuthService(db, clock, SecretBox(key), audit_log)
+    except SecretKeyError:
+        service = None  # fail closed: no logins until TRADEX_TOTP_KEY is set
+    return ApiContext(
+        settings=settings,
+        api=api,
+        db=db,
+        clock=clock,
+        auth=service,
+        audit=audit_log,
+        commands=SqlCommandStore(db),
+        snapshots=SqlSnapshotStore(db),
+        events=RedisEventSource(settings.redis_url.get_secret_value()),
+        limiter=RateLimiter(api.auth_rate_per_minute),
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    checks: ReadinessChecks | None = None,
+    context: ApiContext | None = None,
+    ws_config: ws.WsConfig | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    ctx = context or default_context(settings)
     app = FastAPI(
         title="Tradex API",
         version="0.1.0",
@@ -54,6 +112,16 @@ def create_app(settings: Settings | None = None, checks: ReadinessChecks | None 
     )
     app.state.settings = settings
     app.state.readiness = checks or default_checks(settings)
+    app.state.ctx = ctx
+    app.state.ws = ws_config or ws.WsConfig()
+    # Only the dashboard origin, with credentials (the session cookie).
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[ctx.api.api_origin],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH"],
+        allow_headers=["Content-Type", CSRF_HEADER, REAUTH_HEADER, IDEMPOTENCY_HEADER],
+    )
 
     @app.middleware("http")
     async def security_headers(
@@ -65,4 +133,7 @@ def create_app(settings: Settings | None = None, checks: ReadinessChecks | None 
         return response
 
     app.include_router(health_router)
+    for module in ROUTERS:
+        app.include_router(module.router)
+    app.include_router(ws.router)
     return app

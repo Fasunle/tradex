@@ -15,9 +15,10 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
+from decimal import Decimal
 
 from tradex_core.settings import TradingMode
-from tradex_risk.bots import BotBook
+from tradex_risk.bots import Bot, BotBook
 from tradex_risk.breakers import BreakerReset, Breakers, BreakerStatus
 from tradex_risk.engine import Exposure, RiskEngine, exposure_of
 from tradex_risk.model import (
@@ -135,6 +136,26 @@ class RiskGate:
     def reset_reconciliation(self, reason: str) -> BreakerReset:
         with self._lock:
             return self._breakers.reset_reconciliation(reason)
+
+    # -- bots (dashboard commands, spec 010) ------------------------------------------------
+    def bot(self, bot_id: str) -> Bot | None:
+        with self._lock:
+            return self._bots.get(bot_id)
+
+    def upsert_bot(self, bot: Bot) -> None:
+        """Add or reconfigure a bot. Raises ``BotConfigError`` if allocations would exceed
+        trading capital (checked under the lock, so it can't race an evaluation)."""
+        with self._lock:
+            self._bots.upsert(bot)
+
+    def set_bot_paused(self, bot_id: str, paused: bool) -> None:
+        with self._lock:
+            self._bots.set_paused(bot_id, paused)
+
+    def set_trading_capital(self, capital: Decimal) -> None:
+        """New cap after a capital movement. Lowering below the allocations blocks entries."""
+        with self._lock:
+            self._bots.set_trading_capital(capital)
 
     # -- internals ---------------------------------------------------------------------------
     def _allocation_guard(self, portfolio: Portfolio, status: BreakerStatus) -> BreakerStatus:

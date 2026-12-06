@@ -9,10 +9,16 @@ from sqlalchemy.engine import Engine
 from tradex_core.clock import FixedClock
 from tradex_data.adapters.alpaca import NewsItem
 from tradex_db.research_store import SqlResearchStore
+from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine.cli import main
 from tradex_engine.research_cli import ResearchDeps
 from tradex_engine.research_job import Sources
-from tradex_engine.research_pipeline_job import DbReportStore, SourceNewsFeed, format_nightly
+from tradex_engine.research_pipeline_job import (
+    SCORECARD_KEY,
+    DbReportStore,
+    SourceNewsFeed,
+    format_nightly,
+)
 from tradex_research.agent import Outcome, ResearchResult
 from tradex_research.pipeline import NightlyResult, WatchlistEntry
 from tradex_research.pricing import TokenUsage
@@ -103,6 +109,7 @@ def test_nightly_without_news(engine: Engine) -> None:
     assert "Deep dives without a report:" in text
     assert "refused" in text
     assert "news tagging off" in text
+    assert SqlSnapshotStore(engine).get(SCORECARD_KEY) is not None  # refreshed nightly
 
 
 def test_scorecard_from_stored_reports(engine: Engine, tmp_path: Path) -> None:
@@ -130,9 +137,21 @@ def test_scorecard_from_stored_reports(engine: Engine, tmp_path: Path) -> None:
     assert "| bullish | 3 | 1 |" in text
     assert "vs BTC/USD" in text
     assert out.read_text(encoding="utf-8") == text
+    # the API serves the last scorecard from a snapshot (it can't import research, spec 010)
+    snap = SqlSnapshotStore(engine).get(SCORECARD_KEY)
+    assert snap is not None
+    assert snap.payload["reports"] == 2
+    assert snap.payload["benchmark"] == "BTC/USD"
+    assert snap.payload["horizons"] == [5, 20, 60]
+    bullish = next(r for r in snap.payload["rows"] if r["verdict"] == "bullish")
+    assert bullish["conviction"] == 3
+    assert set(bullish["hit_rate"]) == {"5", "20", "60"}
     code, text = _run(engine, ["scorecard", "--days", "1"], ResearchDeps())
     assert "No scored reports yet" in text
     assert "absolute" in text
+    snap = SqlSnapshotStore(engine).get(SCORECARD_KEY)
+    assert snap is not None
+    assert snap.payload == {"reports": 0, "benchmark": None, "horizons": [5, 20, 60], "rows": []}
 
 
 def test_news_feed_maps_items_to_requested_symbols() -> None:

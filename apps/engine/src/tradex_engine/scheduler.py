@@ -39,6 +39,10 @@ class EngineJobs(Protocol):
 
     def daily_summary(self) -> None: ...
 
+    def process_commands(self) -> None: ...
+
+    def publish_state(self) -> None: ...
+
 
 class Scheduler(Protocol):
     def add_job(self, func: Callable[[], None], trigger: BaseTrigger, **kwargs: Any) -> Any: ...
@@ -66,6 +70,9 @@ def schedule(jobs: EngineJobs) -> list[Job]:
         Job("reconcile", jobs.reconcile, IntervalTrigger(minutes=5, timezone=ET)),
         Job("expire_approvals", jobs.expire_approvals, IntervalTrigger(minutes=1, timezone=ET)),
         Job("research_nightly", jobs.research_nightly, CronTrigger(hour=19, minute=0, timezone=ET)),
+        # Dashboard commands (spec 010): approvals, pause/flatten/halt, capital.
+        Job("process_commands", jobs.process_commands, IntervalTrigger(seconds=2, timezone=ET)),
+        Job("publish_state", jobs.publish_state, IntervalTrigger(minutes=1, timezone=ET)),
         Job(
             "daily_summary",
             jobs.daily_summary,

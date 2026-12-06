@@ -4,22 +4,18 @@ runtime and the ``run`` command, on in-memory SQLite with the simulated broker."
 import io
 import logging
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
-from sqlalchemy.pool import StaticPool
 
-from tradex_capital.book import Approval, CapitalBook
 from tradex_core.clock import FixedClock
-from tradex_core.market import AssetClass, Bar, InstrumentRef, InstrumentSpec, Timeframe
+from tradex_core.market import AssetClass, InstrumentRef
 from tradex_core.settings import Settings
 from tradex_db.bar_store import SqlBarStore
-from tradex_db.base import Base
 from tradex_db.models import Bot as BotRow
 from tradex_db.models import BotStatus
 from tradex_db.research_store import SqlResearchStore
@@ -27,7 +23,6 @@ from tradex_engine import cli, engine_cli
 from tradex_engine.cli import main
 from tradex_engine.engine_cli import EngineDeps
 from tradex_engine.events import FanOutEvents, LogEventSink, RedisEventSink
-from tradex_engine.execution_store import SqlLedgerStore
 from tradex_engine.execution_wiring import ExecutionConfigError
 from tradex_engine.market_view import EquityTracker, StoreMarketView
 from tradex_engine.orchestration_store import (
@@ -36,8 +31,8 @@ from tradex_engine.orchestration_store import (
     load_bots,
     report_view,
 )
-from tradex_engine.runtime import build_runtime
 from tradex_engine.scheduler import guarded, register, schedule
+from tradex_engine.testing import BTC, SPEC, TUESDAY, Feed, make_db, runtime, seed
 from tradex_execution.broker import BrokerUnavailableError
 from tradex_execution.model import KeyPermissions, OrderStatus
 from tradex_execution.oms import InMemoryOrderStore
@@ -49,67 +44,11 @@ from tradex_orchestrator.fusion import ReportVerdict
 from tradex_quant.regime import Regime
 
 D = Decimal
-TUESDAY = datetime(2026, 12, 8, 15, tzinfo=UTC)
-BTC = InstrumentRef("BTC/USD", "alpaca", AssetClass.CRYPTO)
-SPEC = InstrumentSpec(BTC, "USD", D("0.01"), D("0.0001"), None)
 
 
 @pytest.fixture
 def db() -> Engine:
-    engine = create_engine("sqlite://", poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    return engine
-
-
-def seed(db: Engine, *, autonomy: int = 2, capital: str = "10000") -> None:
-    bars = SqlBarStore(db)
-    bars.ensure_instrument(BTC, SPEC)
-    start = TUESDAY - timedelta(days=400)
-    rows = []
-    for i in range(400):
-        close = D(30_000) + D(50) * i + (D(300) if i % 2 else D(0))
-        rows.append(Bar(start + timedelta(days=i), close, close + 200, close - 200, close, D(1000)))
-    bars.upsert_bars(BTC, Timeframe.D1, rows)
-    with Session(db) as s, s.begin():
-        s.add(
-            BotRow(
-                name="crypto-trend",
-                strategy="trend_rotation",
-                asset_class=AssetClass.CRYPTO,
-                allocation=D(capital),
-                allocation_currency="USD",
-                max_open_positions=3,
-                autonomy_level=autonomy,
-                status=BotStatus.RUNNING,
-                params={},
-            )
-        )
-    book = CapitalBook("sim", "USD")
-    book.deposit(D(capital), TUESDAY - timedelta(days=1))
-    book.approve_to_trading(D(capital), TUESDAY - timedelta(days=1), Approval("me", True))
-    SqlLedgerStore(db).save_new(book.ledger, "sim")
-
-
-class Feed:
-    def __init__(self, price: str = "50000", fail: bool = False) -> None:
-        self.price = D(price)
-        self.fail = fail
-
-    def latest_price(self, ref: InstrumentRef) -> tuple[Decimal, datetime]:
-        if self.fail:
-            raise ConnectionError("feed down")
-        return self.price, TUESDAY - timedelta(seconds=5)
-
-
-def runtime(db: Engine, broker: SimulatedBroker, feed: Feed | None = None) -> Any:
-    return build_runtime(
-        db,
-        Settings(),
-        broker=broker,
-        prices=feed or Feed(),
-        clock=FixedClock(TUESDAY),
-        events=RecordingEvents(),
-    )
+    return make_db()
 
 
 # ------------------------------------------------------------------ stores
@@ -261,6 +200,8 @@ def test_schedule_registers_every_job_without_overlap() -> None:
         "expire_approvals",
         "research_nightly",
         "daily_summary",
+        "process_commands",
+        "publish_state",
     }
     for job in sched.jobs.values():
         assert job["max_instances"] == 1
@@ -299,11 +240,12 @@ def test_equity_tracker_marks() -> None:
 def test_runtime_l2_cycle_places_a_protected_order(db: Engine) -> None:
     seed(db)
     broker = SimulatedBroker(clock=lambda: TUESDAY, cash=D(10_000))
-    rt = runtime(db, broker)
+    events = RecordingEvents()
+    rt = runtime(db, broker, events=events)
     rt.startup()
     assert rt.book.trading_capital == D(10_000)
     rt.crypto_cycle()
-    orders = rt.oms._store.orders()
+    orders = rt.oms.orders()
     assert len(orders) == 1
     entry = orders[0]
     assert entry.request.ref == BTC
@@ -313,14 +255,14 @@ def test_runtime_l2_cycle_places_a_protected_order(db: Engine) -> None:
     filled = rt.oms._store.get(entry.client_order_id)
     assert filled is not None
     assert filled.status is OrderStatus.FILLED
-    stops = [o for o in rt.oms._store.orders() if o.request.role.value == "stop"]
+    stops = [o for o in rt.oms.orders() if o.request.role.value == "stop"]
     assert len(stops) == 1  # crypto: the OMS placed the stop
     rt.reconcile()
     rt.expire_approvals()
     rt.equity_cycle()  # no equity bots: nothing happens
     rt.research_nightly()
     rt.daily_summary()
-    summary = next(p for k, p in rt.events.inner.events if k == "daily_summary")
+    summary = next(p for k, p in events.events if k == "daily_summary")
     assert summary["positions"] == {"BTC/USD": str(filled.filled_quantity)}
 
 
@@ -361,7 +303,7 @@ def test_run_command_starts_the_scheduler(db: Engine) -> None:
     assert code == 0
     assert sched.started
     assert "engine started (paper): 1 bot(s), trading capital 10000" in out.getvalue()
-    assert len(sched.jobs) == 7
+    assert len(sched.jobs) == 9
 
 
 def test_run_refuses_unsafe_keys_and_missing_config(db: Engine) -> None:
@@ -414,7 +356,7 @@ def test_l1_approval_sends_with_a_fresh_price(db: Engine) -> None:
     done = rt.queue.approve(item.id, "me")
     assert done is not None
     assert done.status is ProposalStatus.APPROVED
-    assert len(rt.oms._store.orders()) == 1
+    assert len(rt.oms.orders()) == 1
 
 
 def market_view(db: Engine, feed: Feed, benchmark: InstrumentRef | None) -> StoreMarketView:

@@ -27,6 +27,7 @@ def test_entry_fills_commits_and_gets_its_bracket_stop(rig: Rig) -> None:
     assert [o.client_order_id for o in changed] == [req.client_order_id]
     assert rig.gate.committed == ["r1"]
     assert rig.oms.positions() == {"AAPL": D(10)}
+    assert [o.client_order_id for o in rig.oms.orders()][:1] == [rig.entry().client_order_id]
     assert list(rig.store.fills) == ["sim-1-f1"]
     leg = rig.store.get(bracket_leg_id(req.client_order_id))
     assert leg is not None
@@ -228,6 +229,9 @@ def test_unknown_fills_overfills_and_illegal_transitions_raise_alerts(rig: Rig) 
     assert order.status is OrderStatus.FILLED
     rig.oms._refresh(order)
     assert "illegal_transition" in rig.events.kinds()
+    # alerts about our own orders are tagged with the bot for the dashboard (spec 010)
+    tagged = {k: p for k, p in rig.events.events if k in {"overfill", "illegal_transition"}}
+    assert {p["bot_id"] for p in tagged.values()} == {req.bot_id}
 
 
 def test_constructor_validation(rig: Rig) -> None:

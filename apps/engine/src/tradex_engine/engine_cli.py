@@ -66,7 +66,10 @@ class EngineDeps:
 def add_command(sub: Any) -> None:
     run = sub.add_parser(COMMAND, help="run the paper engine on its schedule (blocks)")
     run.add_argument(
-        "--risk-level", choices=[r.value for r in RiskLevel], default=RiskLevel.MODERATE.value
+        "--risk-level",
+        choices=[r.value for r in RiskLevel],
+        default=None,
+        help="override the stored goals (default: your goals, else moderate)",
     )
     run.add_argument("--benchmark", default=None, help="regime filter symbol, e.g. SPY")
 
@@ -101,7 +104,7 @@ def run(
         prices=prices,
         clock=clock,
         events=events,
-        risk_level=RiskLevel(args.risk_level),
+        risk_level=RiskLevel(args.risk_level) if args.risk_level else None,
         benchmark=benchmark,
         research=deps.research,
     )

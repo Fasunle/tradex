@@ -217,3 +217,18 @@ def test_fills_page_through_activities_and_map_to_client_ids(
     page_req = [r for r in fake.requests if r.url.path.endswith("FILL")]
     assert page_req[1].url.params["page_token"] == "act-99"
     assert page_req[0].url.params["after"] == T0.isoformat()
+
+
+def test_cancel_a_bracket_stop_leg_by_its_alias(fake: FakeAlpaca, broker: AlpacaBroker) -> None:
+    """Regression: the ``-sl`` alias isn't an Alpaca client id, so the by-client-id lookup
+    404'd and the stop leg was never cancelled (flatten needs it gone before it can sell)."""
+    fake.on("GET", "/v2/orders:by_client_order_id", row(status="filled", legs=[LEG]))
+    fake.on("DELETE", "/v2/orders/oid-leg", httpx.Response(204))
+    broker.cancel(ENTRY + "-sl")
+    assert fake.requests[-1].method == "DELETE"
+    assert fake.requests[-1].url.path == "/v2/orders/oid-leg"
+    assert fake.requests[-2].url.params["client_order_id"] == ENTRY  # looked up the parent
+    fake.on("GET", "/v2/orders:by_client_order_id", row(status="filled"))  # no leg any more
+    n = len(fake.requests)
+    broker.cancel(ENTRY + "-sl")
+    assert len(fake.requests) == n + 1  # lookup only

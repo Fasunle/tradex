@@ -1,0 +1,320 @@
+"""``CommandProcessor`` (spec 010): dashboard commands run inside the engine, through the
+approval queue, risk gate, OMS and capital book, on SQLite with the simulated broker."""
+
+import itertools
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from sqlalchemy.engine import Engine
+
+from tradex_core.settings import Settings, TradingMode
+from tradex_db.audit_store import SqlAuditLog
+from tradex_db.commands import Command, CommandKind, CommandStatus
+from tradex_db.snapshot_store import SqlSnapshotStore
+from tradex_engine.commands import CommandProcessor
+from tradex_engine.orchestration_store import bot_row
+from tradex_engine.runtime import STATE_KEY, Runtime, positions, risk_profile
+from tradex_engine.testing import BOT, BTC, TUESDAY, Feed, make_db, runtime, seed, sim_broker
+from tradex_execution.model import OrderRole, OrderStatus
+from tradex_execution.simulated import SimulatedBroker
+from tradex_execution.testing import RecordingEvents
+from tradex_risk.limits import PRESETS, RiskLevel
+
+D = Decimal
+REASON = "checked every position by hand"
+_keys = itertools.count()
+
+
+@pytest.fixture
+def db() -> Engine:
+    engine = make_db()
+    seed(engine)
+    return engine
+
+
+@pytest.fixture
+def broker() -> SimulatedBroker:
+    return sim_broker()
+
+
+@pytest.fixture
+def rt(db: Engine, broker: SimulatedBroker) -> Runtime:
+    r = runtime(db, broker)
+    r.startup()
+    return r
+
+
+def run(rt: Runtime, kind: CommandKind, *, reauth: bool = False, **payload: Any) -> Command:
+    command, _ = rt.command_store.enqueue(
+        kind=kind,
+        payload=payload,
+        actor="me",
+        reauthenticated=reauth,
+        idempotency_key=f"k{next(_keys)}",
+        at=TUESDAY,
+    )
+    rt.process_commands()
+    done = rt.command_store.get(command.id)
+    assert done is not None
+    return done
+
+
+def ok(command: Command) -> dict[str, Any]:
+    assert command.status is CommandStatus.DONE, command.result
+    assert command.result is not None
+    return command.result
+
+
+def failed(command: Command) -> str:
+    assert command.status is CommandStatus.FAILED
+    assert command.result is not None
+    return str(command.result["error"])
+
+
+def killed(rt: Runtime) -> bool:
+    """Read through a call so mypy doesn't narrow the property across commands."""
+    return rt.gate.breakers.killed
+
+
+def fill_entry(rt: Runtime, broker: SimulatedBroker) -> None:
+    """L2 cycle → entry → fill → protective stop (crypto: placed by the OMS)."""
+    rt.crypto_cycle()
+    broker.set_price("BTC/USD", D(50_000))
+    rt.sync_orders()
+    rt.sync_orders()
+
+
+# ------------------------------------------------------------------ approvals
+
+
+def test_approve_and_reject_go_through_the_queue(broker: SimulatedBroker) -> None:
+    db = make_db()
+    seed(db, autonomy=1)
+    rt = runtime(db, broker)
+    rt.startup()
+    rt.crypto_cycle()
+    (item,) = rt.queue.pending()
+    assert ok(run(rt, CommandKind.APPROVE_PROPOSAL, proposal_id=item.id))["status"] == "approved"
+    assert len(rt.oms.orders()) == 1
+    assert failed(run(rt, CommandKind.APPROVE_PROPOSAL, proposal_id="nope")) == "unknown proposal"
+    assert failed(run(rt, CommandKind.REJECT_PROPOSAL, proposal_id="nope")) == "unknown proposal"
+    assert failed(run(rt, CommandKind.APPROVE_PROPOSAL)) == "proposal_id is required"
+    # approving again or rejecting a finished item does nothing (idempotent queue)
+    assert ok(run(rt, CommandKind.REJECT_PROPOSAL, proposal_id=item.id))["status"] == "approved"
+
+
+# ------------------------------------------------------------------ bots
+
+
+def test_pause_resume_and_state_snapshot(rt: Runtime, db: Engine) -> None:
+    ok(run(rt, CommandKind.PAUSE_BOT, bot_id=BOT))
+    bot = rt.gate.bot(BOT)
+    assert bot is not None
+    assert bot.paused
+    row = bot_row(db, BOT)
+    assert row is not None
+    assert row.status.value == "paused"
+    state = SqlSnapshotStore(db).get(STATE_KEY)
+    assert state is not None
+    assert state.payload["bots"][0]["paused"] is True
+    ok(run(rt, CommandKind.RESUME_BOT, bot_id=BOT))
+    bot = rt.gate.bot(BOT)
+    assert bot is not None
+    assert not bot.paused
+    assert failed(run(rt, CommandKind.PAUSE_BOT, bot_id="ghost")) == "unknown bot 'ghost'"
+
+
+def test_create_bot_needs_reauth_for_an_allocation_and_fits_capital(rt: Runtime) -> None:
+    base: dict[str, Any] = {"strategy": "pullback_mr", "asset_class": "equity"}
+    assert "re-authentication" in failed(
+        run(rt, CommandKind.CREATE_BOT, name="b2", allocation="100", **base)
+    )
+    assert "exceed trading capital" in failed(  # 10k already allocated to the crypto bot
+        run(rt, CommandKind.CREATE_BOT, reauth=True, name="b2", allocation="100", **base)
+    )
+    created = ok(run(rt, CommandKind.CREATE_BOT, name="b2", allocation="0", **base))
+    assert created == {"bot_id": "b2", "status": "paused", "autonomy": 1}
+    assert sorted(b.bot.id for b in rt.bots) == ["b2", BOT]
+    assert "already exists" in failed(
+        run(rt, CommandKind.CREATE_BOT, name="b2", allocation="0", **base)
+    )
+    assert "unknown strategy" in failed(
+        run(
+            rt,
+            CommandKind.CREATE_BOT,
+            name="b3",
+            strategy="moon",
+            asset_class="equity",
+            allocation="0",
+        )
+    )
+    assert "asset_class" in failed(
+        run(
+            rt,
+            CommandKind.CREATE_BOT,
+            name="b3",
+            strategy="pullback_mr",
+            asset_class="fx",
+            allocation="0",
+        )
+    )
+    assert "decimal" in failed(run(rt, CommandKind.CREATE_BOT, name="b3", **base))
+
+
+def test_autonomy_and_allocation_raises_need_reauth(rt: Runtime, db: Engine) -> None:
+    assert ok(run(rt, CommandKind.SET_AUTONOMY, bot_id=BOT, level=1))["previous"] == 2  # lower
+    assert "re-authentication" in failed(run(rt, CommandKind.SET_AUTONOMY, bot_id=BOT, level=2))
+    ok(run(rt, CommandKind.SET_AUTONOMY, reauth=True, bot_id=BOT, level=2))
+    assert (
+        failed(run(rt, CommandKind.SET_AUTONOMY, bot_id=BOT, level=3)) == "level must be 0, 1 or 2"
+    )
+    ok(run(rt, CommandKind.SET_ALLOCATION, bot_id=BOT, allocation="5000"))  # lower: free
+    assert "re-authentication" in failed(
+        run(rt, CommandKind.SET_ALLOCATION, bot_id=BOT, allocation="6000")
+    )
+    assert "exceed" in failed(
+        run(rt, CommandKind.SET_ALLOCATION, reauth=True, bot_id=BOT, allocation="20000")
+    )
+    row = bot_row(db, BOT)
+    assert row is not None
+    assert row.allocation == D(5000)
+    ok(run(rt, CommandKind.UPDATE_BOT_PARAMS, bot_id=BOT, params={"top_n": 3}))
+    assert rt.bots[0].params == {"top_n": 3}
+    assert failed(run(rt, CommandKind.UPDATE_BOT_PARAMS, bot_id=BOT, params=[1])) == (
+        "params must be an object"
+    )
+
+
+def test_flatten_cancels_the_stop_then_sells(rt: Runtime, broker: SimulatedBroker) -> None:
+    fill_entry(rt, broker)
+    stops = [o for o in rt.oms.orders() if o.request.role is OrderRole.STOP and o.is_open]
+    assert len(stops) == 1
+    result = ok(run(rt, CommandKind.FLATTEN_BOT, bot_id=BOT))
+    assert stops[0].client_order_id in result["cancelled"]
+    assert len(result["exits"]) == 1
+    assert result["problems"] == []
+    broker.set_price("BTC/USD", D(50_000))
+    rt.sync_orders()
+    exit_order = next(o for o in rt.oms.orders() if o.client_order_id == result["exits"][0])
+    assert exit_order.status is OrderStatus.FILLED
+    assert rt.oms.positions() == {}
+    bot = rt.gate.bot(BOT)
+    assert bot is not None
+    assert bot.paused
+
+
+def test_flatten_reports_what_it_could_not_exit(db: Engine, broker: SimulatedBroker) -> None:
+    rt = runtime(db, broker)
+    rt.startup()
+    fill_entry(rt, broker)
+    rt.specs = {}  # trading rules missing: the exit can't be built
+    result = ok(run(rt, CommandKind.FLATTEN_BOT, bot_id=BOT))
+    assert result["exits"] == []
+    assert result["problems"] == ["crypto-trend BTC/USD: no trading rules"]
+
+
+def test_halt_flattens_everything_and_rearm_needs_reauth(
+    rt: Runtime, broker: SimulatedBroker
+) -> None:
+    fill_entry(rt, broker)
+    result = ok(run(rt, CommandKind.HALT, reason="leaving for the weekend"))
+    assert result["halted"] is True
+    assert len(result["exits"]) == 1
+    assert killed(rt)
+    assert "re-authentication" in failed(run(rt, CommandKind.REARM, reason=REASON))
+    assert "written reason" in failed(run(rt, CommandKind.REARM, reauth=True, reason="ok"))
+    assert ok(run(rt, CommandKind.REARM, reauth=True, reason=REASON))["reset"] == "kill_switch"
+    assert not killed(rt)
+    rt.gate.halt_reconciliation("drill")
+    assert "re-authentication" in failed(run(rt, CommandKind.RESET_RECONCILIATION, reason=REASON))
+    ok(run(rt, CommandKind.RESET_RECONCILIATION, reauth=True, reason=REASON))
+    assert not rt.gate.breakers.reconciliation_halted
+
+
+# ------------------------------------------------------------------ capital
+
+
+def test_simulated_deposit_then_approve_to_trading_then_lock(rt: Runtime) -> None:
+    assert ok(run(rt, CommandKind.SIMULATED_TRANSFER, amount="500"))["trading_capital"] == "10000"
+    assert rt.book.balances().vault.amount == D(500)  # deposits land in the vault
+    assert "re-authentication" in failed(run(rt, CommandKind.MOVE_TO_TRADING, amount="500"))
+    moved = ok(run(rt, CommandKind.MOVE_TO_TRADING, reauth=True, amount="500"))
+    assert moved["trading_capital"] == "10500"
+    assert ok(run(rt, CommandKind.LOCK_TO_VAULT, amount="100"))["trading_capital"] == "10400"
+    assert failed(run(rt, CommandKind.SIMULATED_TRANSFER, amount="0")) == "amount must not be zero"
+    assert "finite" in failed(run(rt, CommandKind.LOCK_TO_VAULT, amount="NaN"))
+
+
+def test_simulated_transfers_are_refused_outside_simulated_paper(db: Engine) -> None:
+    live = Settings(trading_mode=TradingMode.LIVE, live_trading_confirmed=True)
+    rt = runtime(db, sim_broker(), settings=live)
+    assert "paper mode" in failed(run(rt, CommandKind.SIMULATED_TRANSFER, amount="5"))
+
+
+# ------------------------------------------------------------------ safety
+
+
+@settings(max_examples=25, deadline=None)
+@given(
+    st.sampled_from(
+        [CommandKind.REARM, CommandKind.RESET_RECONCILIATION, CommandKind.MOVE_TO_TRADING]
+    )
+)
+def test_always_sensitive_commands_never_run_without_reauth(kind: CommandKind) -> None:
+    db = make_db()
+    seed(db)
+    rt = runtime(db, sim_broker())
+    rt.gate.kill("drill in progress")
+    rt.gate.halt_reconciliation("drill")
+    before = (rt.book.trading_capital, rt.gate.breakers.killed)
+    assert failed(run(rt, kind, reason=REASON, amount="1")) == "re-authentication required"
+    assert (rt.book.trading_capital, rt.gate.breakers.killed) == before
+    assert rt.gate.breakers.reconciliation_halted
+
+
+def test_results_are_audited_and_emitted_and_crashes_fail_cleanly(db: Engine) -> None:
+    events = RecordingEvents()
+    rt = runtime(db, sim_broker(), events=events)
+    processor = rt.commands
+    assert isinstance(processor, CommandProcessor)
+
+    def boom(command: Command) -> dict[str, Any]:
+        raise RuntimeError("bug")
+
+    processor._handlers[CommandKind.PAUSE_BOT] = boom
+    assert failed(run(rt, CommandKind.PAUSE_BOT, bot_id=BOT)) == "internal error: RuntimeError"
+    kinds = [k for k, _ in events.events]
+    assert "command_failed" in kinds
+    payload = next(p for k, p in events.events if k == "command_failed")
+    assert payload["bot_id"] == BOT
+    audit = SqlAuditLog(db).page()
+    assert audit[0].action == "command_failed"
+    assert SqlAuditLog(db).verify().ok
+    rt.commands = None
+    rt.process_commands()  # nothing wired: no-op
+
+
+def test_risk_profile_from_goals_and_override() -> None:
+    assert risk_profile(None, None) == PRESETS[RiskLevel.MODERATE]
+    assert (
+        risk_profile({"risk_level": "aggressive"}, RiskLevel.CONSERVATIVE)
+        == PRESETS[RiskLevel.CONSERVATIVE]
+    )
+    goals = risk_profile({"risk_level": "moderate", "max_drawdown": "0.10"}, None)
+    assert goals.kill_drawdown == D("0.08")  # 80% of what you can stomach
+
+
+def test_positions_report_cost_price_pnl_and_stop(rt: Runtime, broker: SimulatedBroker) -> None:
+    fill_entry(rt, broker)
+    (pos,) = positions(rt.oms.orders(), Feed("51000").latest_price)
+    assert pos["bot_id"] == BOT
+    assert pos["symbol"] == BTC.symbol
+    assert pos["last_price"] == D(51_000)
+    assert isinstance(pos["unrealized_pnl"], Decimal)
+    assert pos["unrealized_pnl"] > 0
+    assert pos["stop"] is not None
+    (blind,) = positions(rt.oms.orders(), lambda ref: None)
+    assert blind["unrealized_pnl"] is None

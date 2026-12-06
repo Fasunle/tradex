@@ -234,3 +234,9 @@ name = "nothing below the orchestrator imports it"
 type = "forbidden"
 source_modules = ["tradex_core", "tradex_quant", "tradex_risk", "tradex_capital", "tradex_execution", "tradex_data", "tradex_db", "tradex_backtest"]
 forbidden_modules = ["tradex_orchestrator"]
+
+[[tool.importlinter.contracts]]
+name = "the API never trades: core and db only (no broker keys, orders, money paths or LLM, spec 010)"
+type = "forbidden"
+source_modules = ["tradex_api"]
+forbidden_modules = ["tradex_data", "tradex_quant", "tradex_backtest", "tradex_risk", "tradex_capital", "tradex_research", "tradex_execution", "tradex_orchestrator", "tradex_engine"]

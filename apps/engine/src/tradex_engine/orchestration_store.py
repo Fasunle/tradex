@@ -145,4 +145,34 @@ def load_bots(engine: Engine) -> list[BotConfig]:
     return out
 
 
-__all__ = ["BotConfig", "DbReportSource", "SqlApprovalStore", "load_bots", "report_view"]
+def bot_row(engine: Engine, name: str) -> BotRow | None:
+    with Session(engine) as session:
+        row = session.scalars(select(BotRow).where(BotRow.name == name)).first()
+        if row is not None:
+            session.expunge(row)
+        return row
+
+
+def update_bot(engine: Engine, name: str, **values: object) -> None:
+    """Update one bot row by name (status, autonomy_level, allocation, params)."""
+    with Session(engine) as session, session.begin():
+        row = session.scalars(select(BotRow).where(BotRow.name == name)).one()
+        for key, value in values.items():
+            setattr(row, key, value)
+
+
+def insert_bot(engine: Engine, row: BotRow) -> None:
+    with Session(engine) as session, session.begin():
+        session.add(row)
+
+
+__all__ = [
+    "BotConfig",
+    "DbReportSource",
+    "SqlApprovalStore",
+    "bot_row",
+    "insert_bot",
+    "load_bots",
+    "report_view",
+    "update_bot",
+]

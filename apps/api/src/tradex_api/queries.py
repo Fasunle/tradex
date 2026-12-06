@@ -1,0 +1,480 @@
+"""Read models over the database (spec 010). No business logic is duplicated from the engine:
+live state comes from the engine's snapshot; history comes from orders, fills and the ledger.
+P&L is computed from fills with ``Decimal`` (average cost per bot and instrument).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import Engine, case, func, select
+from sqlalchemy.orm import Session
+
+from tradex_api.schemas import (
+    BotAnalyticsOut,
+    BotOut,
+    BreakersOut,
+    CapitalAccountOut,
+    CommandOut,
+    FillOut,
+    LedgerEntryOut,
+    OrderOut,
+    PortfolioOut,
+    PositionOut,
+    ProposalOut,
+    ReportDetailOut,
+    ReportOut,
+    ResearchSummaryOut,
+    TransferOut,
+)
+from tradex_db.commands import MAX_AGE, Command, CommandStatus
+from tradex_db.models import (
+    Bot,
+    CapitalLedgerEntry,
+    ExternalTransferRow,
+    FillRow,
+    LedgerBucket,
+    OrderRow,
+    ProposalRow,
+    ResearchReportRow,
+)
+from tradex_db.snapshot_store import Snapshot
+
+ZERO = Decimal(0)
+STALE_AFTER = timedelta(minutes=3)  # the engine publishes every minute
+THESIS_CHARS = 300
+
+
+class EngineStateMissingError(LookupError):
+    """The engine hasn't published a state snapshot yet."""
+
+
+def _d(value: Any) -> Decimal:
+    return Decimal(str(value))
+
+
+def _opt(value: Any) -> Decimal | None:
+    return None if value is None else _d(value)
+
+
+# ---------------------------------------------------------------- portfolio
+
+
+def positions(state: dict[str, Any]) -> list[PositionOut]:
+    return [
+        PositionOut(
+            bot_id=p["bot_id"],
+            symbol=p["symbol"],
+            venue=p["venue"],
+            asset_class=p["asset_class"],
+            quantity=_d(p["quantity"]),
+            average_price=_d(p["average_price"]),
+            last_price=_opt(p.get("last_price")),
+            unrealized_pnl=_opt(p.get("unrealized_pnl")),
+            stop=_opt(p.get("stop")),
+        )
+        for p in state.get("positions", [])
+    ]
+
+
+def realized_pnl(db: Engine) -> Decimal:
+    """Realized trading P&L from the ledger: the MARKET contra account, negated."""
+    with Session(db) as session:
+        total = session.scalar(
+            select(func.sum(CapitalLedgerEntry.amount)).where(
+                CapitalLedgerEntry.bucket == LedgerBucket.MARKET
+            )
+        )
+    return -_d(total or 0)
+
+
+def portfolio(snapshot: Snapshot | None, db: Engine, now: datetime) -> PortfolioOut:
+    if snapshot is None:
+        raise EngineStateMissingError("the engine has not published its state yet")
+    state = snapshot.payload
+    held = positions(state)
+    exposure = sum((p.quantity * (p.last_price or p.average_price) for p in held), start=ZERO)
+    unrealized = sum((p.unrealized_pnl or ZERO for p in held), start=ZERO)
+    breakers = state.get("breakers", {})
+    return PortfolioOut(
+        mode=state.get("mode", "paper"),
+        as_of=snapshot.updated_at,
+        stale=now - snapshot.updated_at > STALE_AFTER,
+        cash=_d(state["cash"]),
+        equity=_d(state["equity"]),
+        trading_capital=_d(state["trading_capital"]),
+        exposure=exposure,
+        pnl_today=_d(state["equity"]) - _d(state.get("day_start_equity", state["equity"])),
+        pnl_total=realized_pnl(db) + unrealized,
+        positions=held,
+        breakers=BreakersOut(
+            killed=bool(breakers.get("killed")),
+            halted=bool(breakers.get("halted")),
+            reconciliation_halted=bool(breakers.get("reconciliation_halted")),
+            entries_enabled=bool(breakers.get("entries_enabled")),
+        ),
+        pending_approvals=int(state.get("pending_approvals", 0)),
+    )
+
+
+# ---------------------------------------------------------------- orders and fills
+
+
+def _order(r: OrderRow) -> OrderOut:
+    return OrderOut(
+        client_order_id=r.client_order_id,
+        bot_id=r.bot_id,
+        symbol=r.symbol,
+        venue=r.venue,
+        asset_class=r.asset_class,
+        side=r.side,
+        role=r.role,
+        order_type=r.order_type,
+        quantity=r.quantity,
+        limit_price=r.limit_price,
+        stop_price=r.stop_price,
+        status=r.status,
+        filled_quantity=r.filled_quantity,
+        notional_filled=r.notional_filled,
+        fees=r.fees,
+        detail=r.detail,
+        created_at=r.created_at,
+        updated_at=r.updated_at,
+    )
+
+
+def orders(
+    db: Engine, *, bot_id: str | None = None, status: str | None = None, limit: int = 100
+) -> list[OrderOut]:
+    query = select(OrderRow).order_by(OrderRow.created_at.desc(), OrderRow.id.desc()).limit(limit)
+    if bot_id is not None:
+        query = query.where(OrderRow.bot_id == bot_id)
+    if status is not None:
+        query = query.where(OrderRow.status == status)
+    with Session(db) as session:
+        return [_order(r) for r in session.scalars(query)]
+
+
+def _fill_rows(db: Engine, bot_id: str | None, limit: int | None) -> list[FillOut]:
+    query = (
+        select(FillRow, OrderRow)
+        .join(OrderRow, OrderRow.client_order_id == FillRow.client_order_id)
+        .order_by(FillRow.at.desc(), FillRow.id.desc())
+    )
+    if bot_id is not None:
+        query = query.where(OrderRow.bot_id == bot_id)
+    if limit is not None:
+        query = query.limit(limit)
+    with Session(db) as session:
+        return [
+            FillOut(
+                fill_id=f.fill_id,
+                client_order_id=f.client_order_id,
+                bot_id=o.bot_id,
+                symbol=o.symbol,
+                side=o.side,
+                quantity=f.quantity,
+                price=f.price,
+                fee=f.fee,
+                at=f.at,
+            )
+            for f, o in session.execute(query)
+        ]
+
+
+def fills(db: Engine, *, bot_id: str | None = None, limit: int = 100) -> list[FillOut]:
+    return _fill_rows(db, bot_id, limit)
+
+
+# ---------------------------------------------------------------- commands
+
+
+def command_out(command: Command, now: datetime, *, replayed: bool = False) -> CommandOut:
+    status = command.status
+    # The engine expires an old queued command on its next poll and never runs it; show that
+    # now, even if the engine is down.
+    if status is CommandStatus.QUEUED and now - command.created_at > MAX_AGE:
+        status = CommandStatus.EXPIRED
+    return CommandOut(
+        id=command.id,
+        kind=command.kind.value,
+        status=status.value,
+        actor=command.actor,
+        reauthenticated=command.reauthenticated,
+        payload=command.payload,
+        result=command.result,
+        created_at=command.created_at,
+        finished_at=command.finished_at,
+        replayed=replayed,
+    )
+
+
+# ---------------------------------------------------------------- bots
+
+
+def _bot(row: Bot, state: dict[str, Any], held: Sequence[PositionOut]) -> BotOut:
+    live = {b["id"]: b for b in state.get("bots", [])}.get(row.name, {})
+    return BotOut(
+        id=row.name,
+        strategy=row.strategy,
+        asset_class=row.asset_class.value,
+        allocation=row.allocation,
+        allocation_currency=row.allocation_currency,
+        max_open_positions=row.max_open_positions,
+        autonomy=row.autonomy_level,
+        status=row.status.value,
+        crashed=live.get("crashed"),
+        params=dict(row.params or {}),
+        open_positions=sum(1 for p in held if p.bot_id == row.name),
+    )
+
+
+def bots(db: Engine, snapshot: Snapshot | None) -> list[BotOut]:
+    state = snapshot.payload if snapshot else {}
+    held = positions(state)
+    with Session(db) as session:
+        return [_bot(r, state, held) for r in session.scalars(select(Bot).order_by(Bot.name))]
+
+
+def bot(db: Engine, snapshot: Snapshot | None, bot_id: str) -> tuple[BotOut, list[PositionOut]]:
+    state = snapshot.payload if snapshot else {}
+    held = positions(state)
+    with Session(db) as session:
+        row = session.scalars(select(Bot).where(Bot.name == bot_id)).first()
+        if row is None:
+            raise LookupError(bot_id)
+        return _bot(row, state, held), [p for p in held if p.bot_id == bot_id]
+
+
+# ---------------------------------------------------------------- proposals and research
+
+
+def _summary(row: ResearchReportRow) -> ResearchSummaryOut:
+    thesis = str(row.payload.get("thesis", ""))
+    return ResearchSummaryOut(
+        report_id=str(row.id),
+        as_of=row.as_of,
+        verdict=row.verdict,
+        conviction=row.conviction,
+        thesis=thesis[:THESIS_CHARS],
+    )
+
+
+def proposals(db: Engine, *, status: str | None = None, limit: int = 100) -> list[ProposalOut]:
+    pending_first = case((ProposalRow.status == "pending", 0), else_=1)
+    query = (
+        select(ProposalRow)
+        .order_by(pending_first, ProposalRow.created_at.desc(), ProposalRow.id)
+        .limit(limit)
+    )
+    if status is not None:
+        query = query.where(ProposalRow.status == status)
+    out = []
+    with Session(db) as session:
+        for p in session.scalars(query):
+            report = session.scalars(
+                select(ResearchReportRow)
+                .where(
+                    ResearchReportRow.symbol == p.symbol, ResearchReportRow.as_of <= p.created_at
+                )
+                .order_by(ResearchReportRow.as_of.desc())
+                .limit(1)
+            ).first()
+            out.append(
+                ProposalOut(
+                    id=p.id,
+                    bot_id=p.bot_id,
+                    symbol=p.symbol,
+                    venue=p.venue,
+                    asset_class=p.asset_class,
+                    quantity=p.quantity,
+                    entry_price=p.entry_price,
+                    stop=p.stop,
+                    reason=p.reason,
+                    status=p.status,
+                    decided_by=p.decided_by,
+                    detail=p.detail,
+                    created_at=p.created_at,
+                    expires_at=p.expires_at,
+                    research=_summary(report) if report is not None else None,
+                )
+            )
+    return out
+
+
+def _report(r: ResearchReportRow) -> dict[str, Any]:
+    return {
+        "id": str(r.id),
+        "symbol": r.symbol,
+        "as_of": r.as_of,
+        "model": r.model,
+        "verdict": r.verdict,
+        "conviction": r.conviction,
+        "horizon_days": r.horizon_days,
+        "entry_price": r.entry_price,
+        "cost_usd": r.cost_usd,
+        "unverified_sources": r.unverified_sources,
+    }
+
+
+def reports(db: Engine, *, symbol: str | None = None, limit: int = 50) -> list[ReportOut]:
+    query = select(ResearchReportRow).order_by(ResearchReportRow.as_of.desc()).limit(limit)
+    if symbol is not None:
+        query = query.where(ResearchReportRow.symbol == symbol)
+    with Session(db) as session:
+        return [ReportOut(**_report(r)) for r in session.scalars(query)]
+
+
+def report(db: Engine, report_id: Any) -> ReportDetailOut | None:
+    with Session(db) as session:
+        row = session.get(ResearchReportRow, report_id)
+        if row is None:
+            return None
+        return ReportDetailOut(**_report(row), report=dict(row.payload))
+
+
+# ---------------------------------------------------------------- capital
+
+
+def capital(db: Engine) -> list[CapitalAccountOut]:
+    query = select(
+        CapitalLedgerEntry.venue,
+        CapitalLedgerEntry.currency,
+        CapitalLedgerEntry.bucket,
+        func.sum(CapitalLedgerEntry.amount),
+    ).group_by(CapitalLedgerEntry.venue, CapitalLedgerEntry.currency, CapitalLedgerEntry.bucket)
+    sums: dict[tuple[str, str], dict[LedgerBucket, Decimal]] = defaultdict(dict)
+    with Session(db) as session:
+        for venue, currency, bucket, total in session.execute(query):
+            sums[(venue, currency)][bucket] = _d(total or 0)
+    return [
+        CapitalAccountOut(
+            venue=venue,
+            currency=currency,
+            trading_capital=b.get(LedgerBucket.TRADING, ZERO),
+            vault=b.get(LedgerBucket.VAULT, ZERO),
+            paid_out=b.get(LedgerBucket.PAID_OUT, ZERO),
+            # EXTERNAL and MARKET are contra accounts (negative = money in / gains).
+            net_deposits=-b.get(LedgerBucket.EXTERNAL, ZERO),
+            realized_pnl=-b.get(LedgerBucket.MARKET, ZERO),
+        )
+        for (venue, currency), b in sorted(sums.items())
+    ]
+
+
+def ledger(db: Engine, *, before: int | None = None, limit: int = 100) -> list[LedgerEntryOut]:
+    query = select(CapitalLedgerEntry).order_by(CapitalLedgerEntry.id.desc()).limit(limit)
+    if before is not None:
+        query = query.where(CapitalLedgerEntry.id < before)
+    with Session(db) as session:
+        return [
+            LedgerEntryOut(
+                id=r.id,
+                group_id=str(r.entry_group_id),
+                entry_type=r.entry_type.value,
+                bucket=r.bucket.value,
+                venue=r.venue,
+                amount=r.amount,
+                currency=r.currency,
+                reference=r.reference,
+                approved_by=r.approved_by,
+                occurred_at=r.occurred_at,
+            )
+            for r in session.scalars(query)
+        ]
+
+
+def transfers(db: Engine, *, limit: int = 100) -> list[TransferOut]:
+    query = (
+        select(ExternalTransferRow).order_by(ExternalTransferRow.detected_at.desc()).limit(limit)
+    )
+    with Session(db) as session:
+        return [
+            TransferOut(
+                id=r.id,
+                venue=r.venue,
+                amount=r.amount,
+                currency=r.currency,
+                detected_at=r.detected_at,
+                note=r.note,
+            )
+            for r in session.scalars(query)
+        ]
+
+
+# ---------------------------------------------------------------- analytics
+
+
+@dataclass
+class _Holding:
+    quantity: Decimal = ZERO
+    cost: Decimal = ZERO  # includes buy fees
+
+
+@dataclass
+class _BotStats:
+    trades: dict[str, Decimal] = field(default_factory=dict)  # sell order -> realized P&L
+    fees: Decimal = ZERO
+    curve: list[Decimal] = field(default_factory=list)  # cumulative realized after each fill
+
+
+def bot_analytics(fill_list: Sequence[FillOut]) -> list[BotAnalyticsOut]:
+    """Per bot: closed trades (one per exit order), win rate, realized P&L (average cost, net of
+    fees), profit factor and the max drawdown of cumulative realized P&L."""
+    holdings: dict[tuple[str, str], _Holding] = defaultdict(_Holding)
+    stats: dict[str, _BotStats] = defaultdict(_BotStats)
+    realized: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    for f in sorted(fill_list, key=lambda x: (x.at, x.fill_id)):
+        h, s = holdings[(f.bot_id, f.symbol)], stats[f.bot_id]
+        s.fees += f.fee
+        if f.side == "buy":
+            h.quantity += f.quantity
+            h.cost += f.quantity * f.price + f.fee
+            continue
+        avg = h.cost / h.quantity if h.quantity > 0 else f.price
+        pnl = f.quantity * (f.price - avg) - f.fee
+        sold = min(f.quantity, h.quantity)
+        h.cost -= avg * sold
+        h.quantity -= sold
+        s.trades[f.client_order_id] = s.trades.get(f.client_order_id, ZERO) + pnl
+        realized[f.bot_id] += pnl
+        s.curve.append(realized[f.bot_id])
+    out = []
+    for bot_id in sorted(stats):
+        s = stats[bot_id]
+        results = list(s.trades.values())
+        wins = sum(1 for r in results if r > 0)
+        profit = sum((r for r in results if r > 0), start=ZERO)
+        loss = -sum((r for r in results if r < 0), start=ZERO)
+        out.append(
+            BotAnalyticsOut(
+                bot_id=bot_id,
+                trades=len(results),
+                wins=wins,
+                win_rate=Decimal(wins) / len(results) if results else None,
+                realized_pnl=realized[bot_id],
+                fees=s.fees,
+                gross_profit=profit,
+                gross_loss=loss,
+                profit_factor=profit / loss if loss > 0 else None,
+                max_drawdown=_max_drawdown(s.curve),
+            )
+        )
+    return out
+
+
+def _max_drawdown(curve: Sequence[Decimal]) -> Decimal:
+    peak, worst = ZERO, ZERO  # the curve starts at 0 before the first trade
+    for value in curve:
+        peak = max(peak, value)
+        worst = max(worst, peak - value)
+    return worst
+
+
+def all_fills(db: Engine) -> list[FillOut]:
+    return _fill_rows(db, None, None)

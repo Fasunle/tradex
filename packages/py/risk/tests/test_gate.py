@@ -2,7 +2,10 @@ import itertools
 import threading
 from decimal import Decimal
 
+import pytest
+
 from tradex_core.settings import TradingMode
+from tradex_risk.bots import BotConfigError
 from tradex_risk.engine import RiskEngine
 from tradex_risk.gate import RiskGate
 from tradex_risk.limits import PRESETS, RiskLevel
@@ -178,3 +181,21 @@ def test_reconciliation_halt_through_the_gate_blocks_entries_not_exits() -> None
     assert g.evaluate_and_reserve(exit_(), pf, market()).approved
     assert g.reset_reconciliation(REASON).reason == REASON
     assert g.evaluate_and_reserve(entry(), portfolio(), market()).approved
+
+
+def test_bots_are_managed_under_the_gate_lock() -> None:
+    g = gate(bots=book(bot("b1", allocation="40000"), capital="100000"))
+    assert g.bot("nope") is None
+    g.upsert_bot(bot("b2", allocation="60000"))
+    with pytest.raises(BotConfigError):  # 40k + 60k + 1 > 100k
+        g.upsert_bot(bot("b3", allocation="1"))
+    g.set_bot_paused("b1", True)
+    paused = g.bot("b1")
+    assert paused is not None
+    assert paused.paused
+    d = g.evaluate_and_reserve(entry(bot_id="b1"), portfolio(), market())
+    assert not d.approved
+    g.set_trading_capital(D(50_000))  # cap cut below the allocations: entries blocked
+    d = g.evaluate_and_reserve(entry(bot_id="b2"), portfolio(capital="50000"), market())
+    assert not d.approved
+    assert "shrink the bots" in d.reason

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from tradex_core.clock import Clock
 from tradex_core.market import InstrumentRef, Timeframe
@@ -126,6 +127,32 @@ def run_scorecard(
         if r.entry_price is not None
     ]
     return summarize(score_reports(report_refs, closes, bench)), len(report_refs)
+
+
+SCORECARD_KEY = "scorecard"  # engine snapshot the API serves at GET /research/scorecard
+SCORECARD_DAYS = 180
+
+
+def scorecard_payload(
+    rows: list[ScorecardRow], n_reports: int, benchmark: str | None
+) -> dict[str, Any]:
+    """The scorecard as JSON for the API (horizon keys become strings in JSON)."""
+    return {
+        "reports": n_reports,
+        "benchmark": benchmark,
+        "horizons": list(HORIZONS),
+        "rows": [
+            {
+                "verdict": r.verdict,
+                "conviction": r.conviction,
+                "reports": r.reports,
+                "hit_rate": {str(h): r.hit_rate[h] for h in HORIZONS},
+                "avg_excess": {str(h): r.avg_excess[h] for h in HORIZONS},
+                "scored": {str(h): r.scored[h] for h in HORIZONS},
+            }
+            for r in rows
+        ],
+    }
 
 
 def _pct(value: float | None, *, signed: bool = True) -> str:

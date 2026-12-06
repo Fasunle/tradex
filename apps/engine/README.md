@@ -73,7 +73,10 @@ pnpm engine --benchmark SPY [--risk-level moderate]   # blocks; Ctrl-C to stop
 - Bots come from the `bots` table (halted bots are skipped; autonomy 0/1/2 = L0/L1/L2). Each trades the stored instruments of its asset classes that have trading rules.
 - Prices: Alpaca latest trade; if the feed fails, the last stored close (the risk engine's freshness check then decides).
 - Events go to the log and the Redis stream `tradex:events` (capped). Redis down → logged once as `event_stream_down`; trading continues.
-- Pending approvals are stored in `proposals` (migration 0006). Approving/rejecting comes with the API (Day 10).
+- Pending approvals are stored in `proposals` (migration 0006). You approve or reject them from the dashboard (API commands, below).
+- **Dashboard commands (spec 010):** the `process_commands` job (every 2 s) claims rows from `engine_commands` and runs them in `CommandProcessor` through the same code as everything else: approval queue, risk gate, OMS (flatten = cancel the bots' orders, then banded exits), capital book (cap raise / vault unlock need the API's re-auth flag). Commands that raise risk are refused here too unless the API marked them re-authenticated. Each result is stored on the row, audited (hash chain) and emitted as `command_done` / `command_failed`. A command older than 5 min expires unrun.
+- **State for the API:** `publish_state` (every minute and after commands) writes the `state` snapshot (cash, equity, positions with stops and unrealized P&L, breakers, bots, pending count). The nightly research run and `pnpm scorecard` write the `scorecard` snapshot. Every event about a bot carries `bot_id`.
+- Without `--risk-level`, the engine uses your stored goals (`PUT /goals`), turned into a profile within the hard caps; with no goals, `moderate`.
 - Known limits: the equities cron does not know market holidays (the cycle then finds no new bar and the price band/freshness checks hold); sweep high-water marks are not persisted yet.
 
 ## Layout
@@ -96,4 +99,6 @@ pnpm engine --benchmark SPY [--risk-level moderate]   # blocks; Ctrl-C to stop
 | `src/tradex_engine/scheduler.py` | Job table and registration (no overlap, failures reported) |
 | `src/tradex_engine/runtime.py` | `build_runtime`: gate, OMS, queue, cycle, reconciler, supervisor wired over the DB |
 | `src/tradex_engine/engine_cli.py` | `run` subcommand (`pnpm engine`) |
+| `src/tradex_engine/commands.py` | `CommandProcessor`: dashboard commands → queue / gate / OMS / capital book |
+| `src/tradex_engine/testing.py` | Shared test rig (SQLite DB, seeded bot, simulated broker, runtime) |
 | `tests/` | CLI wiring tests with fake providers on in-memory SQLite |

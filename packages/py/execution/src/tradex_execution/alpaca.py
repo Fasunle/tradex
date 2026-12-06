@@ -141,7 +141,11 @@ class AlpacaBroker:
         return self._view(response.json())
 
     def cancel(self, client_order_id: str) -> None:
-        found = self._raw_order(client_order_id)
+        if client_order_id.endswith(BRACKET_SUFFIX):  # our alias: cancel the parent's stop leg
+            parent = self._raw_order(client_order_id.removesuffix(BRACKET_SUFFIX))
+            found = self._stop_leg(parent) if parent is not None else None
+        else:
+            found = self._raw_order(client_order_id)
         if found is None:
             return
         response = self._call("DELETE", f"/v2/orders/{found['id']}")

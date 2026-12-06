@@ -11,6 +11,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import Engine
@@ -19,8 +20,12 @@ from tradex_capital.book import CapitalBook
 from tradex_core.clock import Clock
 from tradex_core.market import AssetClass, InstrumentRef, InstrumentSpec
 from tradex_core.settings import Settings
+from tradex_db.audit_store import SqlAuditLog
 from tradex_db.bar_store import SqlBarStore
+from tradex_db.commands import SqlCommandStore
 from tradex_db.research_store import SqlResearchStore
+from tradex_db.snapshot_store import SqlSnapshotStore
+from tradex_engine.commands import CommandProcessor
 from tradex_engine.execution_store import SqlLedgerStore, SqlOrderStore, SqlTransferLog
 from tradex_engine.execution_wiring import TransferRecorder
 from tradex_engine.market_view import PriceFeed, StoreMarketView
@@ -31,20 +36,23 @@ from tradex_engine.orchestration_store import (
     load_bots,
 )
 from tradex_execution.broker import Broker
+from tradex_execution.model import Order, OrderRole, Side
 from tradex_execution.oms import EventSink, OrderManager
 from tradex_execution.ratelimit import TokenBucket
 from tradex_execution.reconcile import Reconciler
 from tradex_execution.supervisor import BotSupervisor
 from tradex_orchestrator.approvals import ApprovalQueue
 from tradex_orchestrator.cycle import BotRun, TradingCycle
+from tradex_orchestrator.snapshot import holdings
 from tradex_quant.strategies import REGISTRY
 from tradex_risk.bots import BotBook
 from tradex_risk.engine import RiskEngine
 from tradex_risk.gate import RiskGate
-from tradex_risk.limits import PRESETS, RiskLevel
+from tradex_risk.limits import PRESETS, RiskLevel, RiskProfile, profile_from_goals
 
 ORDERS_PER_MINUTE = 150  # Alpaca allows 200 requests/minute; stay well under it
 CURRENCY = "USD"
+STATE_KEY = "state"
 
 log = logging.getLogger("tradex.runtime")
 
@@ -61,13 +69,23 @@ class Runtime:
     book: CapitalBook
     ledger: SqlLedgerStore
     events: EventSink
+    db: Engine
+    broker: Broker
+    view: StoreMarketView
+    specs: Mapping[InstrumentRef, InstrumentSpec]
+    clock: Clock
+    command_store: SqlCommandStore
+    snapshots: SqlSnapshotStore
+    paper: bool = True
     research: Callable[[], object] = lambda: None
     started: bool = field(default=False)
+    commands: CommandProcessor | None = None
 
     def startup(self) -> None:
         self.oms.sync()
         self.queue.expire_all("restart")
         self.reconciler.run()
+        self.publish_state()
         self.started = True
         self.events.emit("engine_started", {"bots": [b.bot.id for b in self.bots]})
 
@@ -108,6 +126,46 @@ class Runtime:
     def research_nightly(self) -> None:
         self.research()
 
+    def process_commands(self) -> None:
+        if self.commands is not None:
+            self.commands.run()
+
+    def publish_state(self) -> None:
+        """Write the state snapshot the API serves (it has no broker access of its own)."""
+        portfolio = self.view.portfolio()
+        breakers = self.gate.breakers
+        self.snapshots.put(
+            STATE_KEY,
+            {
+                "mode": "paper" if self.paper else "live",
+                "cash": portfolio.cash,
+                "equity": portfolio.equity,
+                "trading_capital": portfolio.trading_capital,
+                "peak_equity": portfolio.peak_equity,
+                "day_start_equity": portfolio.day_start_equity,
+                "positions": positions(self.oms.orders(), self.view.price),
+                "breakers": {
+                    "killed": breakers.killed,
+                    "halted": breakers.halted,
+                    "reconciliation_halted": breakers.reconciliation_halted,
+                    "entries_enabled": self.gate.entries_enabled,
+                },
+                "bots": [
+                    {
+                        "id": b.bot.id,
+                        "strategy": b.strategy,
+                        "autonomy": b.autonomy.value,
+                        "paused": b.bot.paused,
+                        "allocation": b.bot.allocation,
+                        "crashed": self.supervisor.halted.get(b.bot.id),
+                    }
+                    for b in self.bots
+                ],
+                "pending_approvals": len(self.queue.pending()),
+            },
+            self.clock.now(),
+        )
+
     def daily_summary(self) -> None:
         positions = self.oms.positions()
         self.events.emit(
@@ -143,7 +201,7 @@ def build_runtime(
     prices: PriceFeed,
     clock: Clock,
     events: EventSink,
-    risk_level: RiskLevel = RiskLevel.MODERATE,
+    risk_level: RiskLevel | None = None,
     benchmark: InstrumentRef | None = None,
     limiter: TokenBucket | None = None,
     research: Callable[[], object] = lambda: None,
@@ -154,8 +212,9 @@ def build_runtime(
     ledger = SqlLedgerStore(db)
     book = CapitalBook(broker.venue, CURRENCY, ledger=ledger.load(broker.venue))
     sink = TransferRecorder(events, SqlTransferLog(db), broker.venue, CURRENCY, clock.now)
+    snapshots = SqlSnapshotStore(db)
     gate = RiskGate(
-        RiskEngine(PRESETS[risk_level]),
+        RiskEngine(risk_profile(snapshots.goals(), risk_level)),
         BotBook(book.trading_capital, tuple(b.bot for b in bots)),
         mode=settings.trading_mode,
         live_enabled=settings.risk_engine_live_enabled,
@@ -197,7 +256,7 @@ def build_runtime(
     )
     lot_steps: Mapping[str, Decimal] = {r.symbol: s.lot_step for r, s in specs.items()}
     reconciler = Reconciler(oms, broker, gate, clock, sink, book=book, lot_steps=lot_steps)
-    return Runtime(
+    runtime = Runtime(
         bots,
         cycle,
         oms,
@@ -208,5 +267,63 @@ def build_runtime(
         book,
         ledger,
         sink,
+        db=db,
+        broker=broker,
+        view=view,
+        specs=specs,
+        clock=clock,
+        command_store=SqlCommandStore(db),
+        snapshots=snapshots,
+        paper=not settings.is_live,
         research=research,
     )
+    runtime.commands = CommandProcessor(runtime, SqlAuditLog(db))
+    return runtime
+
+
+def risk_profile(goals: Mapping[str, object] | None, level: RiskLevel | None) -> RiskProfile:
+    """An explicit ``--risk-level`` wins; else your stored goals (doc 04); else moderate.
+    Goals go through ``profile_from_goals``, which keeps every value inside the hard caps."""
+    if level is not None or not goals:
+        return PRESETS[level or RiskLevel.MODERATE]
+    return profile_from_goals(
+        RiskLevel(str(goals["risk_level"])), Decimal(str(goals["max_drawdown"]))
+    )
+
+
+def positions(
+    orders: Sequence[Order], price: Callable[[InstrumentRef], tuple[Decimal, datetime] | None]
+) -> list[dict[str, object]]:
+    """Open positions per bot and instrument: quantity, average cost, last price, unrealized
+    P&L and the working stop, from our own orders."""
+    bought: dict[tuple[str, InstrumentRef], tuple[Decimal, Decimal]] = {}
+    stops: dict[tuple[str, InstrumentRef], Decimal] = {}
+    for order in orders:
+        key = (order.request.bot_id, order.request.ref)
+        if order.request.side is Side.BUY and order.filled_quantity:
+            qty, notional = bought.get(key, (Decimal(0), Decimal(0)))
+            bought[key] = (qty + order.filled_quantity, notional + order.notional_filled)
+        if order.request.role is OrderRole.STOP and order.is_open:
+            stops[key] = order.request.stop_price or order.request.limit_price
+        if order.request.attach_stop is not None and key not in stops:
+            stops[key] = order.request.attach_stop
+    out: list[dict[str, object]] = []
+    for (bot_id, ref), qty in sorted(holdings(orders).items(), key=lambda kv: kv[0][1].symbol):
+        buy_qty, notional = bought.get((bot_id, ref), (qty, Decimal(0)))
+        avg = notional / buy_qty if buy_qty else Decimal(0)
+        quote = price(ref)
+        last = quote[0] if quote is not None else None
+        out.append(
+            {
+                "bot_id": bot_id,
+                "symbol": ref.symbol,
+                "venue": ref.venue,
+                "asset_class": ref.asset_class.value,
+                "quantity": qty,
+                "average_price": avg,
+                "last_price": last,
+                "unrealized_pnl": None if last is None else (last - avg) * qty,
+                "stop": stops.get((bot_id, ref)),
+            }
+        )
+    return out
