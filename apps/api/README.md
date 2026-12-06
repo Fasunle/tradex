@@ -8,7 +8,7 @@ The Tradex HTTP API: FastAPI + Pydantic v2, served by Uvicorn. The web dashboard
 ```bash
 pnpm dev:infra && pnpm db:migrate    # Postgres + Redis, schema (migration 0007 adds users/sessions/commands)
 pnpm api:generate-keys               # prints TRADEX_TOTP_KEY and TRADEX_SESSION_SECRET: put them in .env
-pnpm api:create-user --username me   # asks for a password (12+ chars), prints the TOTP URI once
+pnpm api:create-user --username me   # needs the migrated DB; asks for a password (12+ chars), prints the TOTP URI once
 pnpm dev:api                         # http://127.0.0.1:8000  (docs at /docs outside prod)
 pnpm engine                          # runs the commands and publishes state/events
 ```

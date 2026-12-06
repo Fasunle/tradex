@@ -40,4 +40,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ### Removed
 - `TRADEX_CRYPTO_VENUE` setting (unused; the universe file decides venues).
 - Repository organized into a shared `apps/` + `packages/{py,ts}/` layout with clear language boundaries (ADR 0001 updated).
+
+### Fixed
+- `pnpm api:create-user` checks the database before asking for the password: an unmigrated schema or an unreachable database is a one-line error with the fix (`pnpm db:migrate` / `pnpm dev:infra`), not a traceback.
 - Claude Code stop hook also runs TypeScript types and tests when frontend files change.

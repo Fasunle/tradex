@@ -2,8 +2,10 @@
 
 import io
 from collections.abc import Iterator
+from pathlib import Path
 
 import pyotp
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from tradex_api.auth.crypto import new_fernet_key
@@ -21,8 +23,10 @@ def answers(*values: str) -> object:
     return lambda _prompt: next(it)
 
 
-def run(*argv: str, prompt: object = None, key: str | None = "gen") -> tuple[int, str, object]:
-    out, db = io.StringIO(), make_db()
+def run(
+    *argv: str, prompt: object = None, key: str | None = "gen", db: Engine | None = None
+) -> tuple[int, str, object]:
+    out, db = io.StringIO(), db or make_db()
     api = ApiSettings(_env_file=None, totp_key=new_fernet_key() if key == "gen" else key)
     code = main(
         list(argv),
@@ -68,3 +72,21 @@ def test_generate_keys() -> None:
     lines = dict(line.split("=", 1) for line in text.strip().splitlines())
     assert set(lines) == {"TRADEX_TOTP_KEY", "TRADEX_SESSION_SECRET"}
     ApiSettings(_env_file=None, totp_key=lines["TRADEX_TOTP_KEY"])  # a valid Fernet key
+
+
+def never_prompt(_text: str) -> str:
+    raise AssertionError("asked for a password before checking the database")
+
+
+def test_unmigrated_database_is_a_clean_error_before_the_password_prompt() -> None:
+    no_tables = create_engine("sqlite://")
+    code, text, _ = run("create-user", "--username", "me", prompt=never_prompt, db=no_tables)
+    assert code == 2
+    assert text == "error: the database isn't migrated (run: pnpm db:migrate)\n"
+
+
+def test_unreachable_database_is_a_clean_error(tmp_path: Path) -> None:
+    down = create_engine(f"sqlite:///{tmp_path}/missing/x.db")
+    code, text, _ = run("create-user", "--username", "me", prompt=never_prompt, db=down)
+    assert code == 2
+    assert text == "error: can't reach the database (is pnpm dev:infra running?)\n"
