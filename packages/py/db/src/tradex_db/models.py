@@ -34,6 +34,7 @@ __all__ = [
     "CapitalLedgerEntry",
     "EngineCommandRow",
     "EngineSnapshotRow",
+    "EquityPointRow",
     "ExternalTransferRow",
     "FillRow",
     "GoalsRow",
@@ -399,3 +400,14 @@ class GoalsRow(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class EquityPointRow(Base):
+    """Account equity over time for the dashboard chart (spec 011), written by the engine."""
+
+    __tablename__ = "equity_points"
+
+    at: Mapped[datetime] = mapped_column(UtcDateTime(), primary_key=True)
+    equity: Mapped[Decimal] = mapped_column(ExactNumeric())
+    cash: Mapped[Decimal] = mapped_column(ExactNumeric())
+    trading_capital: Mapped[Decimal] = mapped_column(ExactNumeric())

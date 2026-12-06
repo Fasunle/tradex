@@ -1734,6 +1734,7 @@ dependencies = [
     { name = "redis" },
     { name = "tradex-core" },
     { name = "tradex-db" },
+    { name = "tradex-risk" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -1746,6 +1747,7 @@ requires-dist = [
     { name = "redis", specifier = ">=5.2" },
     { name = "tradex-core", editable = "packages/py/core" },
     { name = "tradex-db", editable = "packages/py/db" },
+    { name = "tradex-risk", editable = "packages/py/risk" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 

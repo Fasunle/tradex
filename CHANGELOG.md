@@ -27,8 +27,12 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 - API (spec 010, money path + security): single-user auth (argon2id password + TOTP, `pnpm api:create-user`, `pnpm api:generate-keys`), server-side sessions (hash only, 30 min idle / 12 h absolute), persisted lockout (5 failures / 15 min), per-IP auth rate limit, TOTP replay guard, double-submit CSRF bound to the session, re-authentication for risk-raising actions, strict CORS. Read endpoints (portfolio, positions, orders, fills, bots, proposals with research thesis, research reports and scorecard, capital, ledger, transfers, per-bot analytics from fills, audit + chain verify, goals). Commands queued as audited, idempotent `engine_commands` rows (approve/reject, create/update/pause/resume/flatten bots, halt/re-arm/reconciliation reset, cap raise/vault unlock/lock, paper-only simulated transfers) with 5-minute expiry. `WS /ws/events` with snapshot, resume and resync. Import-linter keeps the API on core + db only. Regenerated `@tradex/api-client`.
 - Engine `CommandProcessor` and `process_commands` job (every 2 s), `publish_state` snapshot, scorecard snapshot from the nightly run and `pnpm scorecard`, risk profile from stored goals. Migration 0007 (`users`, `sessions`, `engine_commands`, `engine_snapshots`, `goals`, unique `audit_log.prev_hash`); `SqlAuditLog`, `SqlCommandStore`, `SqlSnapshotStore`.
+- Dashboard I (spec 011, money path + security): login (password + TOTP), sign-out and a re-auth dialog that retries with the same idempotency key; session gate and per-request CSP in `src/proxy.ts`; same-origin `/api` rewrite; shadcn/ui; goal & risk wizard (`/settings/goals`) with risk-level limits and a feasibility estimate (unrealistic goals need acknowledgement); portfolio overview (cards, equity vs benchmark + drawdown chart, goal progress, positions); proposals inbox and detail with the full thesis and approve/reject with command polling. `@tradex/api-client` session helpers (`createBrowserClient`, `createServerClient`, `withReauth`).
+- API: `GET /portfolio/history` (time-weighted returns excluding deposits, drawdown, rebased benchmark, goal progress), `POST /goals/feasibility`, `GET /goals/limits`, new goal fields (starting capital, contribution, target, horizon), feasibility in the goals audit row, proxy-aware client IP (`TRADEX_TRUSTED_PROXIES`), `TRADEX_BENCHMARK`. The API may import `tradex_risk.feasibility` and `tradex_risk.limits` only.
+- Engine: `equity_points` history written by `publish_state` (5-minute throttle, daily closes kept, intraday pruned after 30 days; migration 0008, `SqlEquityStore`); `pnpm walkforward` stores the `strategy_returns` snapshot.
 
 ### Changed
+- `pnpm dev:api` runs uvicorn with `--no-proxy-headers` (the app applies trusted proxy headers itself).
 - OMS `overfill` and `illegal_transition` alerts now carry `bot_id`; `OrderManager.orders()` view; `RiskGate` additions for dashboard commands (spec 010).
 - Creating a bot refuses `fx` until FX lands (week 3).
 - ADR 0003 accepted: the research engine is a sidecar (same process now, DB-only contract, can be split out later).
@@ -36,6 +40,10 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `capital_ledger.amount` is mapped with the exact numeric type (same `NUMERIC(28,10)` on Postgres; exact on SQLite tests).
 - `tradex_core.money.to_decimal` is now public (was `_to_decimal`); market types reuse it.
 - `tradex_db` models use `tradex_core.market.AssetClass` (one enum for the whole system).
+
+### Fixed
+- Blank `TRADEX_ALPACA_*` / `TRADEX_FRED_API_KEY` / `TRADEX_SEC_USER_AGENT` lines (as shipped in `.env.example`) now count as not set, so `pnpm engine` and `pnpm broker-check` say which keys are missing instead of failing with Alpaca's `HTTP 401: unauthorized`.
+- Equity history: drawdown is measured on the drawn growth line, so it is exactly 0 wherever the line is at its peak (Decimal rounding could leave ~1e-28).
 
 ### Removed
 - `TRADEX_CRYPTO_VENUE` setting (unused; the universe file decides venues).

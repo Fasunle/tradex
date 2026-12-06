@@ -35,6 +35,11 @@ class ApiSettings(BaseSettings):
     cookie_secure: bool | None = None
     # Per-IP requests to /auth/* per minute (brute force is also capped per account).
     auth_rate_per_minute: int = 20
+    # Benchmark for the overview chart and the feasibility proxy (daily bars from pnpm backfill).
+    benchmark: str = "SPY"
+    # Proxies whose X-Forwarded-For is trusted (comma-separated IPs): the Next.js server in dev,
+    # Caddy in prod. A forwarded header from anyone else is ignored (spec 011 D1).
+    trusted_proxies: str = "127.0.0.1"
 
     def secure_cookies(self, environment: Environment) -> bool:
         if self.cookie_secure is not None:

@@ -13,6 +13,7 @@ from sqlalchemy.engine import Engine
 from tradex_core.settings import Settings, TradingMode
 from tradex_db.audit_store import SqlAuditLog
 from tradex_db.commands import Command, CommandKind, CommandStatus
+from tradex_db.equity_store import SqlEquityStore
 from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine.commands import CommandProcessor
 from tradex_engine.orchestration_store import bot_row
@@ -125,6 +126,16 @@ def test_pause_resume_and_state_snapshot(rt: Runtime, db: Engine) -> None:
     assert bot is not None
     assert not bot.paused
     assert failed(run(rt, CommandKind.PAUSE_BOT, bot_id="ghost")) == "unknown bot 'ghost'"
+
+
+def test_publish_state_records_equity_history(rt: Runtime, db: Engine) -> None:
+    points = SqlEquityStore(db).points()  # startup published once
+    assert len(points) == 1
+    portfolio = rt.view.portfolio()
+    assert (points[0].equity, points[0].cash) == (portfolio.equity, portfolio.cash)
+    assert points[0].trading_capital == portfolio.trading_capital
+    rt.publish_state()  # same minute: throttled to one point per 5 minutes
+    assert len(SqlEquityStore(db).points()) == 1
 
 
 def test_create_bot_needs_reauth_for_an_allocation_and_fits_capital(rt: Runtime) -> None:

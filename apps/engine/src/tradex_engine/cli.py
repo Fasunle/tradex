@@ -26,7 +26,7 @@ from typing import TextIO
 
 from sqlalchemy import Engine
 
-from tradex_backtest.walkforward import WalkForwardConfig
+from tradex_backtest.walkforward import WalkForwardConfig, WalkForwardResult
 from tradex_core.clock import Clock, SystemClock
 from tradex_core.market import InstrumentRef, Timeframe
 from tradex_core.settings import Settings
@@ -35,6 +35,7 @@ from tradex_data.ingest import Ingestor
 from tradex_data.universe import load_universe
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.session import make_engine
+from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine import engine_cli, research_cli
 from tradex_engine.backfill import (
     ProviderFactory,
@@ -52,12 +53,14 @@ from tradex_engine.execution_wiring import (
 )
 from tradex_engine.validation_job import (
     DEFAULT_GRIDS,
+    STRATEGY_RETURNS_KEY,
     FactorRequest,
     WalkForwardRequest,
     format_factors,
     format_walk_forward,
     run_factor_study,
     run_walk_forward,
+    strategy_returns_payload,
 )
 from tradex_execution.broker import Broker
 from tradex_quant.strategies import REGISTRY
@@ -217,6 +220,14 @@ def _broker_check(factory: Callable[[], Broker] | None, stream: TextIO) -> int:
     return 0 if check.ok else 1
 
 
+def _publish_returns(engine: Engine, result: WalkForwardResult, level: RiskLevel | None) -> None:
+    """Keep the out-of-sample returns for the goal wizard's feasibility check (spec 011 D3)."""
+    payload = strategy_returns_payload(
+        result.strategy_id, level.value if level else None, result.oos.equity_curve
+    )
+    SqlSnapshotStore(engine).put(STRATEGY_RETURNS_KEY, payload, SystemClock().now())
+
+
 def _store(engine_factory: Callable[[], Engine] | None) -> SqlBarStore:
     return SqlBarStore(engine_factory() if engine_factory else make_engine(Settings()))
 
@@ -263,7 +274,8 @@ def _backtest(
 def _validation(
     args: argparse.Namespace, engine_factory: Callable[[], Engine] | None, stream: TextIO
 ) -> int:
-    store = _store(engine_factory)
+    engine = engine_factory() if engine_factory else make_engine(Settings())
+    store = SqlBarStore(engine)
     refs, benchmark = _select(store, args.symbols, args.benchmark)
     timeframe = Timeframe(args.timeframe)
     try:
@@ -287,6 +299,7 @@ def _validation(
             )
             sizing = f"risk engine ({level})" if level else f"equal weight, {args.max_positions}"
             text = format_walk_forward(result, sizing)
+            _publish_returns(engine, result, level)
         else:
             rows, n_instruments = run_factor_study(
                 store,

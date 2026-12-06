@@ -34,6 +34,7 @@ Tradex controls real money, so security is part of the design, not a final pass.
 - **Sensitive actions need you to re-authenticate:** raising risk limits, switching paper → live, raising the autonomy level, re-arming after a kill switch, changing venue profiles. Each one alerts you on Telegram and email.
 - The risk engine's **hard caps live in code**. Not even a hijacked dashboard can push limits past them.
 - HTTPS everywhere (TLS via Caddy/Let's Encrypt), secure cookies, CSRF protection, strict CORS, security headers, and input validation on every endpoint (Pydantic).
+- Dashboard (spec 011): same-origin `/api` so `SameSite=Strict` session cookies work; per-request CSP (`script-src 'self'` + nonce + one pinned hash, no `'unsafe-inline'` scripts, `frame-ancestors 'none'`); research text rendered as text only; `X-Forwarded-For` trusted only from `TRADEX_TRUSTED_PROXIES`.
 - Optional (recommended): put the dashboard behind **Cloudflare Access or Tailscale**, so it isn't on the public internet at all.
 
 ### 2.4 Telegram
@@ -90,6 +91,7 @@ Tradex controls real money, so security is part of the design, not a final pass.
 - [ ] Withdrawal address/bank whitelist enabled on every account
 - [ ] Authenticator-app/hardware 2FA (not SMS) on broker, exchanges, email, GitHub, VPS
 - [ ] Dashboard 2FA on; sensitive actions require re-authentication; dashboard behind Access/Tailscale (recommended). *In code since spec 010 (TOTP login, re-auth, lockout, CSRF); still to do at deploy: set the secrets, create the user, Access/Tailscale.*
+- [ ] Dashboard CSP checked in the deployed build (no violations in the browser console) and `TRADEX_TRUSTED_PROXIES` set to Caddy's address only. *In code since spec 011.*
 - [ ] Telegram locked to your chat ID
 - [ ] Server: SSH keys only, firewall, no public DB/Redis, auto-updates
 - [ ] Backup restore tested

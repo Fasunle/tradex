@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
-// Security headers for every page (ai-docs/08 §2.3).
+import { apiBaseUrl } from "./src/lib/env";
+
+// Security headers for every page (ai-docs/08 §2.3). The Content-Security-Policy is set per request
+// in src/proxy.ts, because it carries a fresh nonce.
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
@@ -15,6 +18,11 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@tradex/api-client"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  // The browser talks to the API on this origin (spec 011 D1): /api/* goes to FastAPI, so the
+  // session cookie is first-party and SameSite=Strict works. Caddy does the same in prod.
+  async rewrites() {
+    return [{ source: "/api/:path*", destination: `${apiBaseUrl()}/:path*` }];
   },
   turbopack: {
     rules: {

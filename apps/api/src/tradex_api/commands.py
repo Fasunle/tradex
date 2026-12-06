@@ -14,7 +14,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Header, HTTPException, Response, status
 
-from tradex_api.auth.deps import Ctx, Reauth, WriteSession
+from tradex_api.auth.deps import REAUTH_REQUIRED, Ctx, Reauth, WriteSession
 from tradex_api.auth.service import SessionInfo
 from tradex_api.context import ApiContext
 from tradex_api.queries import command_out
@@ -46,7 +46,7 @@ def submit(
     response: Response,
 ) -> CommandOut:
     if kind in ALWAYS_SENSITIVE and not reauthenticated:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "re-authentication required")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, REAUTH_REQUIRED)
     now = ctx.clock.now()
     command, created = ctx.commands.enqueue(
         kind=kind,

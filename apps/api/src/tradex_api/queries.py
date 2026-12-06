@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -32,6 +32,8 @@ from tradex_api.schemas import (
     ResearchSummaryOut,
     TransferOut,
 )
+from tradex_core.market import Timeframe
+from tradex_db.bar_store import SqlBarStore
 from tradex_db.commands import MAX_AGE, Command, CommandStatus
 from tradex_db.models import (
     Bot,
@@ -478,3 +480,34 @@ def _max_drawdown(curve: Sequence[Decimal]) -> Decimal:
 
 def all_fills(db: Engine) -> list[FillOut]:
     return _fill_rows(db, None, None)
+
+
+def external_flows(db: Engine, currency: str = "USD") -> list[tuple[datetime, Decimal]]:
+    """Deposits (+) and withdrawals (-) over time, from the ledger's EXTERNAL contra account."""
+    when = func.coalesce(CapitalLedgerEntry.occurred_at, CapitalLedgerEntry.created_at)
+    query = (
+        select(
+            CapitalLedgerEntry.occurred_at, CapitalLedgerEntry.created_at, CapitalLedgerEntry.amount
+        )
+        .where(
+            CapitalLedgerEntry.bucket == LedgerBucket.EXTERNAL,
+            CapitalLedgerEntry.currency == currency,
+        )
+        .order_by(when, CapitalLedgerEntry.id)
+    )
+    with Session(db) as session:
+        rows = session.execute(query).all()
+    # Rows from before migration 0005 have no occurred_at; created_at is stored without a zone.
+    return [
+        (occurred or created.replace(tzinfo=UTC), -_d(amount)) for occurred, created, amount in rows
+    ]
+
+
+def benchmark_closes(db: Engine, symbol: str, until: datetime) -> list[tuple[datetime, Decimal]]:
+    """Daily closes of the benchmark (empty when it has no stored bars)."""
+    store = SqlBarStore(db)
+    ref = next((r for r in store.list_instruments() if r.symbol == symbol.upper()), None)
+    if ref is None:
+        return []
+    start = datetime(2000, 1, 1, tzinfo=UTC)
+    return [(b.ts, b.close) for b in store.read_bars(ref, Timeframe.D1, start, until)]

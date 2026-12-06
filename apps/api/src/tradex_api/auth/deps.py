@@ -14,6 +14,8 @@ SESSION_COOKIE = "tradex_session"
 CSRF_COOKIE = "tradex_csrf"
 CSRF_HEADER = "X-CSRF-Token"
 REAUTH_HEADER = "X-Reauth-TOTP"
+# The one 403 detail that means "ask for a fresh code and retry" (the dashboard matches on it).
+REAUTH_REQUIRED = "re-authentication required"
 
 Ctx = Annotated[ApiContext, Depends(get_ctx)]
 
@@ -87,13 +89,14 @@ Reauth = Annotated[bool, Depends(reauthenticated)]
 
 def require_reauth(fresh: Reauth) -> None:
     if not fresh:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "re-authentication required")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, REAUTH_REQUIRED)
 
 
 __all__ = [
     "CSRF_COOKIE",
     "CSRF_HEADER",
     "REAUTH_HEADER",
+    "REAUTH_REQUIRED",
     "SESSION_COOKIE",
     "CurrentSession",
     "Reauth",

@@ -16,7 +16,9 @@ export default defineConfig({
     coverage: {
       ...coverageDefaults,
       include: ["src/**/*.{ts,tsx}"],
-      exclude: ["src/test/**", "src/**/*.test.{ts,tsx}", "src/app/layout.tsx"],
+      // src/components/ui: shadcn/ui components copied in by its CLI (vendored, styling only); our
+      // feature components that use them are tested.
+      exclude: ["src/test/**", "src/**/*.test.{ts,tsx}", "src/app/layout.tsx", "src/components/ui/**"],
     },
   },
 });

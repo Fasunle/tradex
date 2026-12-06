@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { ReauthProvider } from "@/components/auth/reauth-provider";
+import { SignOutButton } from "@/components/auth/sign-out-button";
 import { NAV_ITEMS } from "@/lib/navigation";
 
 import { Sidebar } from "./sidebar";
@@ -9,7 +11,10 @@ interface AppShellProps {
   activeHref?: string;
 }
 
-/** Page frame: brand, paper-trading badge, sidebar navigation and the main content area. */
+/**
+ * Page frame: brand, paper-trading badge, sidebar navigation, sign-out and the main content area.
+ * The re-authentication prompt lives here so any page can ask for a fresh code.
+ */
 export function AppShell({ children, activeHref = "/" }: AppShellProps) {
   return (
     <div className="flex min-h-screen bg-zinc-950 text-zinc-100">
@@ -21,8 +26,13 @@ export function AppShell({ children, activeHref = "/" }: AppShellProps) {
           </span>
         </div>
         <Sidebar items={NAV_ITEMS} activeHref={activeHref} />
+        <div className="mt-6 border-t border-zinc-800 pt-4">
+          <SignOutButton />
+        </div>
       </aside>
-      <main className="flex-1 p-6 md:p-10">{children}</main>
+      <main className="flex-1 p-6 md:p-10">
+        <ReauthProvider>{children}</ReauthProvider>
+      </main>
     </div>
   );
 }

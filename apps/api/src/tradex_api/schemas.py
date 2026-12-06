@@ -222,3 +222,38 @@ class AuditVerifyOut(BaseModel):
     entries: int
     ok: bool
     broken_at: int | None
+
+
+class HistoryPointOut(BaseModel):
+    at: datetime
+    equity: Decimal
+    growth: Decimal  # first equity grown by the return excluding deposits
+    benchmark: Decimal | None  # benchmark rebased to growth where it starts
+    drawdown: Decimal  # fall of growth from its peak, 0..1
+
+
+class HistorySummaryOut(BaseModel):
+    start_equity: Decimal | None
+    end_equity: Decimal | None
+    return_ex_deposits: Decimal
+    max_drawdown: Decimal
+    current_drawdown: Decimal
+
+
+class GoalProgressOut(BaseModel):
+    elapsed_years: Decimal
+    required_return_to_date: Decimal
+    actual_return_to_date: Decimal
+    on_track: bool
+    target_value: Decimal
+    equity: Decimal
+    current_drawdown: Decimal
+    max_drawdown: Decimal
+
+
+class PortfolioHistoryOut(BaseModel):
+    range: str
+    benchmark_symbol: str
+    points: list[HistoryPointOut]
+    summary: HistorySummaryOut
+    goal_progress: GoalProgressOut | None
