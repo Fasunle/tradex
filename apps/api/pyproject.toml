@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "tradex-core",
     "tradex-db",
+    "tradex-risk",  # feasibility + limits only (import-linter, spec 011)
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "redis>=5.2",
@@ -17,6 +18,7 @@ dependencies = [
 [tool.uv.sources]
 tradex-core = { workspace = true }
 tradex-db = { workspace = true }
+tradex-risk = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]

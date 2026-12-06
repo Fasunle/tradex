@@ -1,11 +1,17 @@
 import io
 from collections.abc import Callable
+from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from sqlalchemy.engine import Engine
 
+from tradex_backtest.simulator import EquityPoint
+from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine import validation_job
 from tradex_engine.cli import main
+from tradex_engine.validation_job import STRATEGY_RETURNS_KEY, strategy_returns_payload
 
 RunCli = Callable[[list[str]], tuple[int, str]]
 
@@ -97,3 +103,26 @@ def test_report_survives_a_console_that_cannot_print_unicode(
     assert code == 0
     assert "→" in out.read_text(encoding="utf-8")  # the file keeps the full text
     assert b"Walk-forward" in raw.getvalue()
+
+
+def test_walkforward_stores_its_out_of_sample_returns_for_the_goal_wizard(
+    run: RunCli, engine: Engine
+) -> None:
+    code, text = run([*WF, "--strategy", "trend_rotation", "--risk-level", "moderate"])
+    assert code == 0, text
+    snap = SqlSnapshotStore(engine).get(STRATEGY_RETURNS_KEY)
+    assert snap is not None
+    p = snap.payload
+    assert (p["strategy"], p["risk_level"]) == ("trend_rotation", "moderate")
+    assert p["start"] < p["end"]
+    assert len(p["returns"]) >= 20
+    assert all(isinstance(r, float) and r > -1 for r in p["returns"])
+    assert 300 < p["periods_per_year"] < 400  # daily crypto bars, every calendar day
+
+
+def test_returns_payload_needs_two_points_over_time() -> None:
+    at = datetime(2026, 1, 1, tzinfo=UTC)
+    same_time = [EquityPoint(at, Decimal(100), Decimal(0))] * 2
+    for curve in ([], same_time):
+        with pytest.raises(ValueError, match="too short"):
+            strategy_returns_payload("x", None, curve)

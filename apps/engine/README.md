@@ -33,7 +33,7 @@ pnpm factors --benchmark BTC/USD [--horizon 21] [--step 21] [--out factors.md]
 ```
 
 - Runs a strategy (`trend_rotation`, `pullback_mr`) over the stored bars. History before `--since` is indicator warm-up; metrics cover `--since` onwards.
-- `walkforward`: rolling folds (`--train-days 730 --test-days 182` from `--since 2022-01-01`), small built-in grid per strategy, `--objective sharpe`, `--min-trades`; the report has OOS metrics, folds, parameter stability and a robustness heatmap.
+- `walkforward`: rolling folds (`--train-days 730 --test-days 182` from `--since 2022-01-01`), small built-in grid per strategy, `--objective sharpe`, `--min-trades`; the report has OOS metrics, folds, parameter stability and a robustness heatmap. It also stores the stitched out-of-sample returns as the `strategy_returns` snapshot, which the dashboard's goal-feasibility check resamples (spec 011 D3; the last run wins).
 - `factors`: rank IC of each factor (and the composite) vs `--horizon`-day forward returns every `--step` days; `--benchmark` feeds relative strength and is left out of the cross-section.
 - `--risk-level conservative|moderate|aggressive` sizes through the risk engine (same checks and limits as paper/live) instead of equal weight.
 - `--benchmark` turns on the regime filter (exposure halves in risk-off). Instruments without stored trading rules use backtest defaults, listed as `assumption:` lines.
@@ -75,7 +75,7 @@ pnpm engine --benchmark SPY [--risk-level moderate]   # blocks; Ctrl-C to stop
 - Events go to the log and the Redis stream `tradex:events` (capped). Redis down → logged once as `event_stream_down`; trading continues.
 - Pending approvals are stored in `proposals` (migration 0006). You approve or reject them from the dashboard (API commands, below).
 - **Dashboard commands (spec 010):** the `process_commands` job (every 2 s) claims rows from `engine_commands` and runs them in `CommandProcessor` through the same code as everything else: approval queue, risk gate, OMS (flatten = cancel the bots' orders, then banded exits), capital book (cap raise / vault unlock need the API's re-auth flag). Commands that raise risk are refused here too unless the API marked them re-authenticated. Each result is stored on the row, audited (hash chain) and emitted as `command_done` / `command_failed`. A command older than 5 min expires unrun.
-- **State for the API:** `publish_state` (every minute and after commands) writes the `state` snapshot (cash, equity, positions with stops and unrealized P&L, breakers, bots, pending count). The nightly research run and `pnpm scorecard` write the `scorecard` snapshot. Every event about a bot carries `bot_id`.
+- **State for the API:** `publish_state` (every minute and after commands) writes the `state` snapshot (cash, equity, positions with stops and unrealized P&L, breakers, bots, pending count). It also records an `equity_points` row (migration 0008): at most one every 5 minutes, the last point of each day kept forever, intraday points pruned after 30 days. These feed the dashboard's equity chart, drawdown and goal progress (spec 011 D4). The nightly research run and `pnpm scorecard` write the `scorecard` snapshot. Every event about a bot carries `bot_id`.
 - Without `--risk-level`, the engine uses your stored goals (`PUT /goals`), turned into a profile within the hard caps; with no goals, `moderate`.
 - Known limits: the equities cron does not know market holidays (the cycle then finds no new bar and the price band/freshness checks hold); sweep high-water marks are not persisted yet.
 

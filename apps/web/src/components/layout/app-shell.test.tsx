@@ -2,6 +2,8 @@ import { render, screen } from "@testing-library/react";
 
 import { AppShell } from "./app-shell";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }) }));
+
 describe("AppShell", () => {
   it("renders brand, paper badge, navigation and content", () => {
     render(

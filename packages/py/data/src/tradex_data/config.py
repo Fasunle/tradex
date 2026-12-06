@@ -7,7 +7,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class DataSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="TRADEX_", env_file=".env", extra="ignore")
+    # env_ignore_empty: `.env.example` ships blank `KEY=` lines; blank means "not set" (None), so
+    # the missing-key checks fire instead of sending an empty key to the provider.
+    model_config = SettingsConfigDict(
+        env_prefix="TRADEX_", env_file=".env", extra="ignore", env_ignore_empty=True
+    )
 
     alpaca_api_key_id: SecretStr | None = None
     alpaca_api_secret_key: SecretStr | None = None

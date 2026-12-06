@@ -23,6 +23,7 @@ from tradex_core.settings import Settings
 from tradex_db.audit_store import SqlAuditLog
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.commands import SqlCommandStore
+from tradex_db.equity_store import SqlEquityStore
 from tradex_db.research_store import SqlResearchStore
 from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine.commands import CommandProcessor
@@ -76,6 +77,7 @@ class Runtime:
     clock: Clock
     command_store: SqlCommandStore
     snapshots: SqlSnapshotStore
+    equity: SqlEquityStore | None = None  # history for the dashboard chart (spec 011)
     paper: bool = True
     research: Callable[[], object] = lambda: None
     started: bool = field(default=False)
@@ -165,6 +167,13 @@ class Runtime:
             },
             self.clock.now(),
         )
+        if self.equity is not None:
+            self.equity.record(
+                self.clock.now(),
+                equity=portfolio.equity,
+                cash=portfolio.cash,
+                trading_capital=portfolio.trading_capital,
+            )
 
     def daily_summary(self) -> None:
         positions = self.oms.positions()
@@ -274,6 +283,7 @@ def build_runtime(
         clock=clock,
         command_store=SqlCommandStore(db),
         snapshots=snapshots,
+        equity=SqlEquityStore(db),
         paper=not settings.is_live,
         research=research,
     )

@@ -62,6 +62,15 @@ def test_missing_keys() -> None:
         build_broker(Settings(), DataSettings(alpaca_api_key_id=None, alpaca_api_secret_key=None))
 
 
+def test_empty_key_lines_count_as_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Regression: `.env.example` ships `TRADEX_ALPACA_API_KEY_ID=`; an empty value used to become
+    # SecretStr(""), skip this check and reach Alpaca as a confusing "HTTP 401: unauthorized".
+    monkeypatch.setenv("TRADEX_ALPACA_API_KEY_ID", "")
+    monkeypatch.setenv("TRADEX_ALPACA_API_SECRET_KEY", "")
+    with pytest.raises(ExecutionConfigError, match="ALPACA_API_KEY_ID"):
+        build_broker(Settings(), DataSettings(_env_file=None))
+
+
 def test_broker_check_outcomes() -> None:
     ok = broker_check(SimulatedBroker(clock=lambda: T0, cash=D(500)), live=False)
     assert ok.ok

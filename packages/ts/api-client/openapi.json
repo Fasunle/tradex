@@ -601,6 +601,111 @@
         "title": "CommandOut",
         "type": "object"
       },
+      "FeasibilityIn": {
+        "properties": {
+          "horizon_years": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 15.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Horizon Years"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.01,
+                "maximum": 0.375,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Max Drawdown"
+          },
+          "target_annual_return": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Target Annual Return"
+          }
+        },
+        "required": [
+          "target_annual_return",
+          "horizon_years",
+          "max_drawdown"
+        ],
+        "title": "FeasibilityIn",
+        "type": "object"
+      },
+      "FeasibilityOut": {
+        "properties": {
+          "median_annual_return": {
+            "title": "Median Annual Return",
+            "type": "number"
+          },
+          "median_max_drawdown": {
+            "title": "Median Max Drawdown",
+            "type": "number"
+          },
+          "p95_max_drawdown": {
+            "title": "P95 Max Drawdown",
+            "type": "number"
+          },
+          "probability_drawdown_breach": {
+            "title": "Probability Drawdown Breach",
+            "type": "number"
+          },
+          "probability_of_target": {
+            "title": "Probability Of Target",
+            "type": "number"
+          },
+          "realistic": {
+            "title": "Realistic",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceOut"
+          },
+          "suggestions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "probability_of_target",
+          "median_annual_return",
+          "median_max_drawdown",
+          "p95_max_drawdown",
+          "probability_drawdown_breach",
+          "realistic",
+          "suggestions",
+          "summary",
+          "source"
+        ],
+        "title": "FeasibilityOut",
+        "type": "object"
+      },
       "FillOut": {
         "properties": {
           "at": {
@@ -655,42 +760,52 @@
         "title": "FillOut",
         "type": "object"
       },
-      "GoalsIn": {
+      "GoalProgressOut": {
         "properties": {
-          "goal": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Goal",
+          "actual_return_to_date": {
+            "title": "Actual Return To Date",
+            "type": "string"
+          },
+          "current_drawdown": {
+            "title": "Current Drawdown",
+            "type": "string"
+          },
+          "elapsed_years": {
+            "title": "Elapsed Years",
+            "type": "string"
+          },
+          "equity": {
+            "title": "Equity",
             "type": "string"
           },
           "max_drawdown": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.01,
-                "maximum": 0.375,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Max Drawdown"
+            "title": "Max Drawdown",
+            "type": "string"
           },
-          "risk_level": {
-            "enum": [
-              "conservative",
-              "moderate",
-              "aggressive"
-            ],
-            "title": "Risk Level",
+          "on_track": {
+            "title": "On Track",
+            "type": "boolean"
+          },
+          "required_return_to_date": {
+            "title": "Required Return To Date",
+            "type": "string"
+          },
+          "target_value": {
+            "title": "Target Value",
             "type": "string"
           }
         },
         "required": [
-          "risk_level",
+          "elapsed_years",
+          "required_return_to_date",
+          "actual_return_to_date",
+          "on_track",
+          "target_value",
+          "equity",
+          "current_drawdown",
           "max_drawdown"
         ],
-        "title": "GoalsIn",
+        "title": "GoalProgressOut",
         "type": "object"
       },
       "GoalsOut": {
@@ -706,9 +821,31 @@
             "title": "Goal",
             "type": "string"
           },
+          "horizon_years": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Years"
+          },
           "max_drawdown": {
             "title": "Max Drawdown",
             "type": "string"
+          },
+          "monthly_contribution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Contribution"
           },
           "risk_level": {
             "enum": [
@@ -719,9 +856,31 @@
             "title": "Risk Level",
             "type": "string"
           },
+          "starting_capital": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Capital"
+          },
           "stored": {
             "title": "Stored",
             "type": "boolean"
+          },
+          "target_annual_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Annual Return"
           },
           "updated_at": {
             "anyOf": [
@@ -742,6 +901,113 @@
           "stored"
         ],
         "title": "GoalsOut",
+        "type": "object"
+      },
+      "GoalsPut": {
+        "properties": {
+          "acknowledge_unrealistic": {
+            "default": false,
+            "title": "Acknowledge Unrealistic",
+            "type": "boolean"
+          },
+          "goal": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Goal",
+            "type": "string"
+          },
+          "horizon_years": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 15.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon Years"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.01,
+                "maximum": 0.375,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Max Drawdown"
+          },
+          "monthly_contribution": {
+            "anyOf": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Contribution"
+          },
+          "risk_level": {
+            "enum": [
+              "conservative",
+              "moderate",
+              "aggressive"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "starting_capital": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starting Capital"
+          },
+          "target_annual_return": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Annual Return"
+          }
+        },
+        "required": [
+          "risk_level",
+          "max_drawdown"
+        ],
+        "title": "GoalsPut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -781,6 +1047,94 @@
           "status"
         ],
         "title": "HealthOut",
+        "type": "object"
+      },
+      "HistoryPointOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "benchmark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark"
+          },
+          "drawdown": {
+            "title": "Drawdown",
+            "type": "string"
+          },
+          "equity": {
+            "title": "Equity",
+            "type": "string"
+          },
+          "growth": {
+            "title": "Growth",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "equity",
+          "growth",
+          "benchmark",
+          "drawdown"
+        ],
+        "title": "HistoryPointOut",
+        "type": "object"
+      },
+      "HistorySummaryOut": {
+        "properties": {
+          "current_drawdown": {
+            "title": "Current Drawdown",
+            "type": "string"
+          },
+          "end_equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Equity"
+          },
+          "max_drawdown": {
+            "title": "Max Drawdown",
+            "type": "string"
+          },
+          "return_ex_deposits": {
+            "title": "Return Ex Deposits",
+            "type": "string"
+          },
+          "start_equity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Equity"
+          }
+        },
+        "required": [
+          "start_equity",
+          "end_equity",
+          "return_ex_deposits",
+          "max_drawdown",
+          "current_drawdown"
+        ],
+        "title": "HistorySummaryOut",
         "type": "object"
       },
       "LedgerEntryOut": {
@@ -861,6 +1215,65 @@
           "occurred_at"
         ],
         "title": "LedgerEntryOut",
+        "type": "object"
+      },
+      "LimitsOut": {
+        "description": "What a risk level runs with at your drawdown tolerance (tradex_risk.limits).",
+        "properties": {
+          "cut_drawdown": {
+            "title": "Cut Drawdown",
+            "type": "string"
+          },
+          "daily_loss": {
+            "title": "Daily Loss",
+            "type": "string"
+          },
+          "kill_drawdown": {
+            "title": "Kill Drawdown",
+            "type": "string"
+          },
+          "max_crypto": {
+            "title": "Max Crypto",
+            "type": "string"
+          },
+          "max_open_positions": {
+            "title": "Max Open Positions",
+            "type": "integer"
+          },
+          "max_position": {
+            "title": "Max Position",
+            "type": "string"
+          },
+          "risk_level": {
+            "enum": [
+              "conservative",
+              "moderate",
+              "aggressive"
+            ],
+            "title": "Risk Level",
+            "type": "string"
+          },
+          "risk_per_trade": {
+            "title": "Risk Per Trade",
+            "type": "string"
+          },
+          "weekly_loss": {
+            "title": "Weekly Loss",
+            "type": "string"
+          }
+        },
+        "required": [
+          "risk_level",
+          "risk_per_trade",
+          "max_position",
+          "max_crypto",
+          "max_open_positions",
+          "daily_loss",
+          "weekly_loss",
+          "cut_drawdown",
+          "kill_drawdown"
+        ],
+        "title": "LimitsOut",
         "type": "object"
       },
       "LoginIn": {
@@ -1028,6 +1441,47 @@
           "updated_at"
         ],
         "title": "OrderOut",
+        "type": "object"
+      },
+      "PortfolioHistoryOut": {
+        "properties": {
+          "benchmark_symbol": {
+            "title": "Benchmark Symbol",
+            "type": "string"
+          },
+          "goal_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalProgressOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryPointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "range": {
+            "title": "Range",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/HistorySummaryOut"
+          }
+        },
+        "required": [
+          "range",
+          "benchmark_symbol",
+          "points",
+          "summary",
+          "goal_progress"
+        ],
+        "title": "PortfolioHistoryOut",
         "type": "object"
       },
       "PortfolioOut": {
@@ -1585,6 +2039,38 @@
           "rows"
         ],
         "title": "ScorecardOut",
+        "type": "object"
+      },
+      "SourceOut": {
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "strategy_returns",
+              "benchmark_proxy"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "start",
+          "end"
+        ],
+        "title": "SourceOut",
         "type": "object"
       },
       "TransferOut": {
@@ -3608,7 +4094,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GoalsIn"
+                "$ref": "#/components/schemas/GoalsPut"
               }
             }
           },
@@ -3637,6 +4123,104 @@
           }
         },
         "summary": "Put Goals",
+        "tags": [
+          "goals"
+        ]
+      }
+    },
+    "/goals/feasibility": {
+      "post": {
+        "description": "Monte Carlo estimate for a goal. Changes nothing (no CSRF token needed).",
+        "operationId": "check_feasibility_goals_feasibility_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeasibilityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeasibilityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Feasibility",
+        "tags": [
+          "goals"
+        ]
+      }
+    },
+    "/goals/limits": {
+      "get": {
+        "description": "Each risk level's limits for this drawdown tolerance, exactly as the engine builds them.",
+        "operationId": "limits_goals_limits_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "max_drawdown",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.01,
+                  "maximum": 0.375,
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "title": "Max Drawdown"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LimitsOut"
+                  },
+                  "title": "Response Limits Goals Limits Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Limits",
         "tags": [
           "goals"
         ]
@@ -3764,6 +4348,57 @@
           }
         },
         "summary": "Portfolio",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
+    "/portfolio/history": {
+      "get": {
+        "description": "Equity vs benchmark and drawdown, returns excluding deposits (spec 011), plus goal\nprogress over all history when your goals have a target.",
+        "operationId": "portfolio_history_portfolio_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "3m",
+              "enum": [
+                "1w",
+                "1m",
+                "3m",
+                "1y",
+                "all"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioHistoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Portfolio History",
         "tags": [
           "portfolio"
         ]

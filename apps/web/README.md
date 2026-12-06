@@ -8,24 +8,48 @@ cp apps/web/.env.example apps/web/.env.local    # TRADEX_API_URL, server-side on
 pnpm dev:web                                   # http://localhost:3000 (start the API too: pnpm dev:api)
 ```
 
+## How it talks to the API (spec 011)
+```
+browser ──/api/* (same origin, cookies)──> Next.js rewrite ──> FastAPI (TRADEX_API_URL)
+browser <──HTML── server components ──(forward the Cookie header)──> FastAPI
+```
+- **Same origin:** `next.config.ts` rewrites `/api/:path*` to `TRADEX_API_URL` (Caddy does the same in prod). The `tradex_session` cookie stays first-party, so `SameSite=Strict` works.
+- **Session gate:** `src/proxy.ts` sends any page without a session cookie to `/login?next=…` (`next` must be a same-site path). A 401 from the API also redirects to `/login`. The API checks the session on every call either way.
+- **CSRF and commands:** the browser client (`createBrowserClient` from `@tradex/api-client`) adds `X-CSRF-Token` from the `tradex_csrf` cookie. Commands go through `withReauth`: one `Idempotency-Key` per click; on "re-authentication required" the re-auth dialog asks for a TOTP code and retries with the same key. Then `waitForCommand` polls `GET /commands/{id}` (1 s, up to 30 s).
+- **CSP:** set per request in `src/proxy.ts`: `script-src 'self'`, a fresh nonce, and the SHA-256 of the prerendered shell's one inline script (pinned in `proxy.test.ts`). No `'unsafe-inline'` scripts, no eval in prod. If a Next upgrade changes that inline script, the page logs a CSP violation: update `SHELL_SCRIPT` and the hash together.
+- **Money display:** amounts stay Decimal strings from the API, formatted with BigInt (`lib/format.ts`). Floats appear only at the chart boundary (ADR 0002).
+
+## Pages
+| Route | What |
+|---|---|
+| `/login` | Username, password, 6-digit code |
+| `/` | Overview: equity/cash/capital/exposure/P&L cards, stale and halted banners, equity vs benchmark + drawdown chart (1W–All), goal progress, positions, system status |
+| `/proposals`, `/proposals/[id]` | Proposals inbox (pending first, expiry countdown) and the full research thesis; approve / reject with an optional reason |
+| `/settings/goals` | Goal & risk wizard: capital → target → risk level (limits shown) → review with the feasibility estimate |
+
 ## Structure
 ```
 src/
+├─ proxy.ts                session gate + per-request CSP
 ├─ app/                    routes only: thin pages that compose components
-│  ├─ layout.tsx           <html>/<body> frame
-│  ├─ page.tsx             Overview
-│  └─ globals.css
+│  ├─ layout.tsx, page.tsx, login/, proposals/, settings/goals/
+│  └─ globals.css          Tailwind 4 + shadcn theme variables (dark)
 ├─ components/
-│  ├─ layout/              app shell, sidebar
-│  └─ <feature>/           one folder per feature (status, bots, crypto, analytics, ...)
-├─ lib/                    non-UI code: API access, env config, navigation
-└─ test/setup.ts           test environment (jest-dom matchers)
+│  ├─ ui/                  shadcn/ui primitives (generated: `pnpm dlx shadcn add <name>`)
+│  ├─ layout/              app shell, sidebar, sign-out
+│  ├─ auth/                login form, re-auth dialog provider
+│  ├─ portfolio/           cards, positions, equity chart (Lightweight Charts), goal progress
+│  ├─ proposals/           list, thesis (text only, http(s) links), approve/reject
+│  ├─ goals/               wizard
+│  └─ status/              system status card
+├─ lib/                    non-UI code: server loaders (server-api.ts), commands, formatting, chart data, env, navigation
+└─ test/                   setup, fake API client, fixtures
 ```
 Rules:
-- **Pages stay thin.** Data loading lives in `lib/`, UI in `components/<feature>/`.
-- **Tests sit next to the code** (`*.test.ts(x)`), Vitest + Testing Library, **≥ 80% coverage** enforced.
+- **Pages stay thin.** Data loading lives in `lib/`, UI in `components/<feature>/`. Async server sections take a `load` prop so tests can call them directly.
+- **Tests sit next to the code** (`*.test.ts(x)`), Vitest + Testing Library, **≥ 80% coverage** enforced (`components/ui/**` excluded: generated).
 - **Backend calls go through `@tradex/api-client`** (generated, typed). No hand-written `fetch` to the API.
-- The API URL is read server-side (`TRADEX_API_URL`); nothing secret reaches the browser.
+- The API URL is read server-side (`TRADEX_API_URL`); nothing secret reaches the browser. Research text is rendered as text, never HTML.
 
 ## Scripts
 `dev` · `build` · `lint` · `typecheck` · `test` · `test:coverage`, or from the root via Turborepo (`pnpm test:ts`, `pnpm lint:ts`, ...).

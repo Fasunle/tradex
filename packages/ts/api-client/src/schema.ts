@@ -523,6 +523,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goals/feasibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Feasibility
+         * @description Monte Carlo estimate for a goal. Changes nothing (no CSRF token needed).
+         */
+        post: operations["check_feasibility_goals_feasibility_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Limits
+         * @description Each risk level's limits for this drawdown tolerance, exactly as the engine builds them.
+         */
+        get: operations["limits_goals_limits_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -572,6 +612,27 @@ export interface paths {
          * @description Cash, equity, trading capital, exposure, P&L and positions (from the engine's state).
          */
         get: operations["portfolio_portfolio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/portfolio/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio History
+         * @description Equity vs benchmark and drawdown, returns excluding deposits (spec 011), plus goal
+         *     progress over all history when your goals have a target.
+         */
+        get: operations["portfolio_history_portfolio_history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -957,6 +1018,35 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** FeasibilityIn */
+        FeasibilityIn: {
+            /** Horizon Years */
+            horizon_years: number | string;
+            /** Max Drawdown */
+            max_drawdown: number | string;
+            /** Target Annual Return */
+            target_annual_return: number | string;
+        };
+        /** FeasibilityOut */
+        FeasibilityOut: {
+            /** Median Annual Return */
+            median_annual_return: number;
+            /** Median Max Drawdown */
+            median_max_drawdown: number;
+            /** P95 Max Drawdown */
+            p95_max_drawdown: number;
+            /** Probability Drawdown Breach */
+            probability_drawdown_breach: number;
+            /** Probability Of Target */
+            probability_of_target: number;
+            /** Realistic */
+            realistic: boolean;
+            source: components["schemas"]["SourceOut"];
+            /** Suggestions */
+            suggestions: string[];
+            /** Summary */
+            summary: string;
+        };
         /** FillOut */
         FillOut: {
             /**
@@ -981,20 +1071,24 @@ export interface components {
             /** Symbol */
             symbol: string;
         };
-        /** GoalsIn */
-        GoalsIn: {
-            /**
-             * Goal
-             * @default
-             */
-            goal: string;
+        /** GoalProgressOut */
+        GoalProgressOut: {
+            /** Actual Return To Date */
+            actual_return_to_date: string;
+            /** Current Drawdown */
+            current_drawdown: string;
+            /** Elapsed Years */
+            elapsed_years: string;
+            /** Equity */
+            equity: string;
             /** Max Drawdown */
-            max_drawdown: number | string;
-            /**
-             * Risk Level
-             * @enum {string}
-             */
-            risk_level: "conservative" | "moderate" | "aggressive";
+            max_drawdown: string;
+            /** On Track */
+            on_track: boolean;
+            /** Required Return To Date */
+            required_return_to_date: string;
+            /** Target Value */
+            target_value: string;
         };
         /** GoalsOut */
         GoalsOut: {
@@ -1008,17 +1102,53 @@ export interface components {
              * @default
              */
             goal: string;
+            /** Horizon Years */
+            horizon_years?: string | null;
             /** Max Drawdown */
             max_drawdown: string;
+            /** Monthly Contribution */
+            monthly_contribution?: string | null;
             /**
              * Risk Level
              * @enum {string}
              */
             risk_level: "conservative" | "moderate" | "aggressive";
+            /** Starting Capital */
+            starting_capital?: string | null;
             /** Stored */
             stored: boolean;
+            /** Target Annual Return */
+            target_annual_return?: string | null;
             /** Updated At */
             updated_at?: string | null;
+        };
+        /** GoalsPut */
+        GoalsPut: {
+            /**
+             * Acknowledge Unrealistic
+             * @default false
+             */
+            acknowledge_unrealistic: boolean;
+            /**
+             * Goal
+             * @default
+             */
+            goal: string;
+            /** Horizon Years */
+            horizon_years?: number | string | null;
+            /** Max Drawdown */
+            max_drawdown: number | string;
+            /** Monthly Contribution */
+            monthly_contribution?: number | string | null;
+            /**
+             * Risk Level
+             * @enum {string}
+             */
+            risk_level: "conservative" | "moderate" | "aggressive";
+            /** Starting Capital */
+            starting_capital?: number | string | null;
+            /** Target Annual Return */
+            target_annual_return?: number | string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1037,6 +1167,35 @@ export interface components {
         HealthOut: {
             /** Status */
             status: string;
+        };
+        /** HistoryPointOut */
+        HistoryPointOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Benchmark */
+            benchmark: string | null;
+            /** Drawdown */
+            drawdown: string;
+            /** Equity */
+            equity: string;
+            /** Growth */
+            growth: string;
+        };
+        /** HistorySummaryOut */
+        HistorySummaryOut: {
+            /** Current Drawdown */
+            current_drawdown: string;
+            /** End Equity */
+            end_equity: string | null;
+            /** Max Drawdown */
+            max_drawdown: string;
+            /** Return Ex Deposits */
+            return_ex_deposits: string;
+            /** Start Equity */
+            start_equity: string | null;
         };
         /** LedgerEntryOut */
         LedgerEntryOut: {
@@ -1060,6 +1219,33 @@ export interface components {
             reference: string | null;
             /** Venue */
             venue: string;
+        };
+        /**
+         * LimitsOut
+         * @description What a risk level runs with at your drawdown tolerance (tradex_risk.limits).
+         */
+        LimitsOut: {
+            /** Cut Drawdown */
+            cut_drawdown: string;
+            /** Daily Loss */
+            daily_loss: string;
+            /** Kill Drawdown */
+            kill_drawdown: string;
+            /** Max Crypto */
+            max_crypto: string;
+            /** Max Open Positions */
+            max_open_positions: number;
+            /** Max Position */
+            max_position: string;
+            /**
+             * Risk Level
+             * @enum {string}
+             */
+            risk_level: "conservative" | "moderate" | "aggressive";
+            /** Risk Per Trade */
+            risk_per_trade: string;
+            /** Weekly Loss */
+            weekly_loss: string;
         };
         /** LoginIn */
         LoginIn: {
@@ -1126,6 +1312,17 @@ export interface components {
             updated_at: string;
             /** Venue */
             venue: string;
+        };
+        /** PortfolioHistoryOut */
+        PortfolioHistoryOut: {
+            /** Benchmark Symbol */
+            benchmark_symbol: string;
+            goal_progress: components["schemas"]["GoalProgressOut"] | null;
+            /** Points */
+            points: components["schemas"]["HistoryPointOut"][];
+            /** Range */
+            range: string;
+            summary: components["schemas"]["HistorySummaryOut"];
         };
         /** PortfolioOut */
         PortfolioOut: {
@@ -1333,6 +1530,20 @@ export interface components {
             rows: {
                 [key: string]: unknown;
             }[];
+        };
+        /** SourceOut */
+        SourceOut: {
+            /** End */
+            end: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "strategy_returns" | "benchmark_proxy";
+            /** Label */
+            label: string;
+            /** Start */
+            start: string;
         };
         /** TransferOut */
         TransferOut: {
@@ -2317,7 +2528,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GoalsIn"];
+                "application/json": components["schemas"]["GoalsPut"];
             };
         };
         responses: {
@@ -2328,6 +2539,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GoalsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_feasibility_goals_feasibility_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeasibilityIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeasibilityOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    limits_goals_limits_get: {
+        parameters: {
+            query: {
+                max_drawdown: number | string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsOut"][];
                 };
             };
             /** @description Validation Error */
@@ -2410,6 +2685,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioOut"];
+                };
+            };
+        };
+    };
+    portfolio_history_portfolio_history_get: {
+        parameters: {
+            query?: {
+                range?: "1w" | "1m" | "3m" | "1y" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioHistoryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

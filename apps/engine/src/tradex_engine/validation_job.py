@@ -7,9 +7,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from itertools import pairwise
 from typing import Any
 
 from tradex_backtest.robustness import format_heatmap, heatmap
+from tradex_backtest.simulator import EquityPoint
 from tradex_backtest.walkforward import WalkForwardConfig, WalkForwardResult, walk_forward
 from tradex_core.market import InstrumentRef, Timeframe
 from tradex_db.bar_store import SqlBarStore
@@ -156,3 +158,33 @@ def format_factors(rows: Sequence[FactorIC], n_instruments: int, horizon_days: i
         f"# Factor study: {n_instruments} instruments, {horizon_days}-day forward returns\n\n"
         f"{format_factor_study(rows)}\n\n{note}\n"
     )
+
+
+STRATEGY_RETURNS_KEY = "strategy_returns"  # snapshot the goal wizard resamples (spec 011 D3)
+_DAYS_PER_YEAR = 365.25
+
+
+def strategy_returns_payload(
+    strategy_id: str, risk_level: str | None, curve: Sequence[EquityPoint]
+) -> dict[str, Any]:
+    """Out-of-sample period returns of a walk-forward run, for the feasibility Monte Carlo.
+
+    Floats on purpose (statistics, ADR 0002). ``periods_per_year`` comes from the data, so mixed
+    calendars (stocks ~252, crypto ~365 bars a year) annualise correctly.
+
+    Raises:
+        ValueError: with fewer than two equity points or no time between them.
+    """
+    years = (curve[-1].ts - curve[0].ts).total_seconds() / 86_400 / _DAYS_PER_YEAR if curve else 0
+    if len(curve) < 2 or years <= 0:  # noqa: PLR2004
+        raise ValueError("out-of-sample curve too short")
+    equity = [float(p.equity) for p in curve]
+    returns = [b / a - 1 for a, b in pairwise(equity)]
+    return {
+        "strategy": strategy_id,
+        "risk_level": risk_level,
+        "start": curve[0].ts.isoformat(),
+        "end": curve[-1].ts.isoformat(),
+        "periods_per_year": round(len(returns) / years),
+        "returns": returns,
+    }

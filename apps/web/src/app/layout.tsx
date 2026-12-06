@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 // all visible layout lives in components/layout (tested).
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark font-sans">
       <body className="antialiased">{children}</body>
     </html>
   );

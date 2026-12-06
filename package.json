@@ -9,7 +9,7 @@
   "scripts": {
     "setup": "uv sync && pnpm install",
     "dev:infra": "docker compose -f infra/docker-compose.dev.yml up -d --wait",
-    "dev:api": "uv run uvicorn tradex_api.main:create_app --factory --reload --host 127.0.0.1 --port 8000",
+    "dev:api": "uv run uvicorn tradex_api.main:create_app --factory --reload --host 127.0.0.1 --port 8000 --no-proxy-headers",
     "api:create-user": "uv run python -m tradex_api.cli create-user",
     "api:generate-keys": "uv run python -m tradex_api.cli generate-keys",
     "dev:web": "turbo run dev --filter=@tradex/web",

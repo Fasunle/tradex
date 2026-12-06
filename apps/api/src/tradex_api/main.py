@@ -8,6 +8,7 @@ import anyio
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from tradex_api.auth.crypto import SecretBox, SecretKeyError
 from tradex_api.auth.deps import CSRF_HEADER, REAUTH_HEADER
@@ -122,6 +123,11 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH"],
         allow_headers=["Content-Type", CSRF_HEADER, REAUTH_HEADER, IDEMPOTENCY_HEADER],
     )
+    # Added last, so it runs first: behind the Next.js rewrite (dev) or Caddy (prod) every request
+    # comes from the proxy, so the per-IP rate limit needs the forwarded client address. Only the
+    # configured proxies are believed; anyone else's X-Forwarded-For is ignored.
+    trusted = [ip.strip() for ip in ctx.api.trusted_proxies.split(",") if ip.strip()]
+    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=trusted)
 
     @app.middleware("http")
     async def security_headers(
