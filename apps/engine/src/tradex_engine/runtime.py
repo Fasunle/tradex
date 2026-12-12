@@ -22,6 +22,7 @@ from tradex_core.market import AssetClass, InstrumentRef, InstrumentSpec
 from tradex_core.settings import Settings
 from tradex_db.audit_store import SqlAuditLog
 from tradex_db.bar_store import SqlBarStore
+from tradex_db.bot_marks_store import SqlBotMarkStore
 from tradex_db.commands import SqlCommandStore
 from tradex_db.equity_store import SqlEquityStore
 from tradex_db.research_store import SqlResearchStore
@@ -41,6 +42,7 @@ from tradex_execution.model import Order, OrderRole, Side
 from tradex_execution.oms import EventSink, OrderManager
 from tradex_execution.ratelimit import TokenBucket
 from tradex_execution.reconcile import Reconciler
+from tradex_execution.simulated import SimulatedBroker
 from tradex_execution.supervisor import BotSupervisor
 from tradex_orchestrator.approvals import ApprovalQueue
 from tradex_orchestrator.cycle import BotRun, TradingCycle
@@ -78,6 +80,7 @@ class Runtime:
     command_store: SqlCommandStore
     snapshots: SqlSnapshotStore
     equity: SqlEquityStore | None = None  # history for the dashboard chart (spec 011)
+    marks: SqlBotMarkStore | None = None  # per-bot daily marks for health (spec 012 D2)
     paper: bool = True
     research: Callable[[], object] = lambda: None
     started: bool = field(default=False)
@@ -132,10 +135,18 @@ class Runtime:
         if self.commands is not None:
             self.commands.run()
 
+    @property
+    def simulates_transfers(self) -> bool:
+        """Simulated deposits and withdrawals need paper mode on the simulated broker: only its
+        cash is ours to change. Alpaca paper's cash belongs to Alpaca (``pnpm engine``)."""
+        return self.paper and isinstance(self.broker, SimulatedBroker)
+
     def publish_state(self) -> None:
         """Write the state snapshot the API serves (it has no broker access of its own)."""
         portfolio = self.view.portfolio()
         breakers = self.gate.breakers
+        now = self.clock.now()
+        held = positions(self.oms.orders(), self.view.price)
         self.snapshots.put(
             STATE_KEY,
             {
@@ -145,7 +156,7 @@ class Runtime:
                 "trading_capital": portfolio.trading_capital,
                 "peak_equity": portfolio.peak_equity,
                 "day_start_equity": portfolio.day_start_equity,
-                "positions": positions(self.oms.orders(), self.view.price),
+                "positions": held,
                 "breakers": {
                     "killed": breakers.killed,
                     "halted": breakers.halted,
@@ -163,16 +174,36 @@ class Runtime:
                     }
                     for b in self.bots
                 ],
+                "limits": _limits(self.gate.profile),  # health panel context (spec 012)
                 "pending_approvals": len(self.queue.pending()),
+                "strategies": sorted(REGISTRY),  # what a new bot may run (create-bot form)
+                "simulated_transfers": self.simulates_transfers,  # capital page shows the forms
             },
-            self.clock.now(),
+            now,
         )
         if self.equity is not None:
             self.equity.record(
-                self.clock.now(),
+                now,
                 equity=portfolio.equity,
                 cash=portfolio.cash,
                 trading_capital=portfolio.trading_capital,
+            )
+        if self.marks is not None:
+            self._mark_bots(now, held)
+        # Tells open dashboard pages to reload the state (spec 012); the snapshot is the truth.
+        self.events.emit("state_published", {"at": now.isoformat()})
+
+    def _mark_bots(self, now: datetime, held: Sequence[Mapping[str, object]]) -> None:
+        """Each bot's allocation and unrealized P&L for today; unknown if any price is missing."""
+        assert self.marks is not None  # noqa: S101  (checked by the caller)
+        for b in self.bots:
+            mine = [p["unrealized_pnl"] for p in held if p["bot_id"] == b.bot.id]
+            known = [v for v in mine if isinstance(v, Decimal)]
+            self.marks.record(
+                now,
+                b.bot.id,
+                allocation=b.bot.allocation,
+                unrealized_pnl=sum(known, Decimal(0)) if len(known) == len(mine) else None,
             )
 
     def daily_summary(self) -> None:
@@ -284,11 +315,21 @@ def build_runtime(
         command_store=SqlCommandStore(db),
         snapshots=snapshots,
         equity=SqlEquityStore(db),
+        marks=SqlBotMarkStore(db),
         paper=not settings.is_live,
         research=research,
     )
     runtime.commands = CommandProcessor(runtime, SqlAuditLog(db))
     return runtime
+
+
+def _limits(profile: RiskProfile) -> dict[str, Decimal]:
+    return {
+        "daily_loss": profile.daily_loss,
+        "weekly_loss": profile.weekly_loss,
+        "cut_drawdown": profile.cut_drawdown,
+        "kill_drawdown": profile.kill_drawdown,
+    }
 
 
 def risk_profile(goals: Mapping[str, object] | None, level: RiskLevel | None) -> RiskProfile:

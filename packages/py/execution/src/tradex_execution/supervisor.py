@@ -39,3 +39,7 @@ class BotSupervisor:
             raise ValueError("a written reason (10+ characters) is required to resume a bot")
         if self._halted.pop(bot_id, None) is not None:
             self._events.emit("bot_resumed", {"bot_id": bot_id, "reason": reason.strip()})
+
+    def forget(self, bot_id: str) -> None:
+        """Drop a deleted bot's halt (spec 013). Not a resume: the bot is gone."""
+        self._halted.pop(bot_id, None)

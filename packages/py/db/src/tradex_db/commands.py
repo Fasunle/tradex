@@ -32,6 +32,7 @@ class CommandKind(enum.StrEnum):
     PAUSE_BOT = "pause_bot"
     RESUME_BOT = "resume_bot"
     FLATTEN_BOT = "flatten_bot"
+    DELETE_BOT = "delete_bot"
     HALT = "halt"
     REARM = "rearm"
     RESET_RECONCILIATION = "reset_reconciliation"

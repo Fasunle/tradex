@@ -1,9 +1,10 @@
 """``CommandProcessor`` (spec 010): dashboard commands run inside the engine, through the
 approval queue, risk gate, OMS and capital book, on SQLite with the simulated broker."""
 
+import asyncio
 import itertools
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from hypothesis import given, settings
@@ -12,16 +13,20 @@ from sqlalchemy.engine import Engine
 
 from tradex_core.settings import Settings, TradingMode
 from tradex_db.audit_store import SqlAuditLog
+from tradex_db.bot_marks_store import SqlBotMarkStore
 from tradex_db.commands import Command, CommandKind, CommandStatus
 from tradex_db.equity_store import SqlEquityStore
+from tradex_db.models import BotStatus
 from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine.commands import CommandProcessor
-from tradex_engine.orchestration_store import bot_row
+from tradex_engine.orchestration_store import bot_row, load_bots, update_bot
 from tradex_engine.runtime import STATE_KEY, Runtime, positions, risk_profile
 from tradex_engine.testing import BOT, BTC, TUESDAY, Feed, make_db, runtime, seed, sim_broker
+from tradex_execution.broker import Broker
 from tradex_execution.model import OrderRole, OrderStatus
 from tradex_execution.simulated import SimulatedBroker
 from tradex_execution.testing import RecordingEvents
+from tradex_quant.strategies import REGISTRY
 from tradex_risk.limits import PRESETS, RiskLevel
 
 D = Decimal
@@ -138,6 +143,55 @@ def test_publish_state_records_equity_history(rt: Runtime, db: Engine) -> None:
     assert len(SqlEquityStore(db).points()) == 1
 
 
+def test_publish_state_lists_strategies_and_tells_the_dashboard(
+    db: Engine, broker: SimulatedBroker
+) -> None:
+    events = RecordingEvents()
+    rt = runtime(db, broker, events=events)
+    rt.publish_state()
+    state = rt.snapshots.get(STATE_KEY)
+    assert state is not None
+    assert state.payload["strategies"] == sorted(REGISTRY)  # the create-bot form's choices
+    assert state.payload["simulated_transfers"] is True  # paper on the simulated broker
+    assert events.kinds()[-1] == "state_published"  # open pages refresh (spec 012)
+    profile = rt.gate.profile
+    assert state.payload["limits"] == {  # the health panel shows them (spec 012)
+        "daily_loss": str(profile.daily_loss),
+        "weekly_loss": str(profile.weekly_loss),
+        "cut_drawdown": str(profile.cut_drawdown),
+        "kill_drawdown": str(profile.kill_drawdown),
+    }
+
+
+def test_publish_state_marks_each_bot_for_the_day(db: Engine, broker: SimulatedBroker) -> None:
+    rt = runtime(db, broker, feed=Feed("51000"))
+    rt.startup()
+    (mark,) = SqlBotMarkStore(db).marks()
+    assert (mark.bot_id, mark.day, mark.unrealized_pnl) == (BOT, TUESDAY.date(), D(0))
+    assert mark.allocation == rt.bots[0].bot.allocation
+    fill_entry(rt, broker)
+    rt.publish_state()
+    state = rt.snapshots.get(STATE_KEY)
+    assert state is not None
+    held = [p for p in state.payload["positions"] if p["bot_id"] == BOT]
+    assert held  # the entry filled
+    (mark,) = SqlBotMarkStore(db).marks()
+    assert mark.unrealized_pnl == sum(D(p["unrealized_pnl"]) for p in held) != 0
+
+
+def test_a_bot_mark_without_prices_keeps_the_last_known_unrealized(
+    db: Engine, broker: SimulatedBroker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rt = runtime(db, broker, feed=Feed("51000"))
+    rt.startup()
+    fill_entry(rt, broker)
+    rt.publish_state()
+    known = SqlBotMarkStore(db).marks()[0].unrealized_pnl
+    monkeypatch.setattr(rt.view, "price", lambda ref: None)  # no quote and no stored close
+    rt.publish_state()
+    assert SqlBotMarkStore(db).marks()[0].unrealized_pnl == known
+
+
 def test_create_bot_needs_reauth_for_an_allocation_and_fits_capital(rt: Runtime) -> None:
     base: dict[str, Any] = {"strategy": "pullback_mr", "asset_class": "equity"}
     assert "re-authentication" in failed(
@@ -245,6 +299,101 @@ def test_halt_flattens_everything_and_rearm_needs_reauth(
     assert not rt.gate.breakers.reconciliation_halted
 
 
+# ------------------------------------------------------------------ delete (spec 013)
+
+_NEW_BOT: dict[str, Any] = {"strategy": "pullback_mr", "asset_class": "equity"}
+
+
+def test_delete_is_refused_while_running_holding_or_working(
+    rt: Runtime, broker: SimulatedBroker
+) -> None:
+    assert "pause it first" in failed(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    rt.crypto_cycle()  # an entry order is working, not filled yet
+    ok(run(rt, CommandKind.PAUSE_BOT, bot_id=BOT))
+    assert "working order" in failed(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    broker.set_price("BTC/USD", D(50_000))
+    rt.sync_orders()
+    rt.sync_orders()
+    rt.oms.cancel(next(o.client_order_id for o in rt.oms.orders() if o.is_open))  # the stop
+    assert "flatten it first" in failed(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    assert rt.gate.bot(BOT) is not None
+    assert failed(run(rt, CommandKind.DELETE_BOT, bot_id="ghost")) == "unknown bot 'ghost'"
+
+
+def test_delete_is_refused_while_a_proposal_is_pending(broker: SimulatedBroker) -> None:
+    db = make_db()
+    seed(db, autonomy=1)
+    rt = runtime(db, broker)
+    rt.startup()
+    rt.crypto_cycle()
+    (item,) = rt.queue.pending()
+    ok(run(rt, CommandKind.PAUSE_BOT, bot_id=BOT))
+    assert "pending proposal" in failed(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    ok(run(rt, CommandKind.REJECT_PROPOSAL, proposal_id=item.id))
+    result = ok(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    assert result["archived"] is True  # its proposal is history
+
+
+def test_a_flattened_bot_is_archived_and_its_name_stays_taken(
+    broker: SimulatedBroker, db: Engine
+) -> None:
+    events = RecordingEvents()
+    rt = runtime(db, broker, events=events)
+    rt.startup()
+    fill_entry(rt, broker)
+    ok(run(rt, CommandKind.FLATTEN_BOT, bot_id=BOT))
+    broker.set_price("BTC/USD", D(50_000))
+    rt.sync_orders()
+    result = ok(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    assert result == {"bot_id": BOT, "archived": True, "released": "10000"}
+    assert rt.gate.bot(BOT) is None  # its allocation no longer counts
+    assert rt.bots == []  # the scheduler no longer runs it
+    row = bot_row(db, BOT)
+    assert row is not None
+    assert row.status is BotStatus.DELETED
+    assert "bot_deleted" in [k for k, _ in events.events]
+    assert any(e.action == "bot_deleted" for e in SqlAuditLog(db).page())
+    assert "belonged to a deleted bot" in failed(
+        run(rt, CommandKind.CREATE_BOT, name=BOT, allocation="0", **_NEW_BOT)
+    )
+    assert failed(run(rt, CommandKind.DELETE_BOT, bot_id=BOT)) == f"unknown bot {BOT!r}"
+    assert load_bots(db) == []  # a restart doesn't bring it back
+
+
+def test_a_bot_that_never_did_anything_is_removed_and_its_name_is_free(
+    rt: Runtime, db: Engine
+) -> None:
+    ok(run(rt, CommandKind.CREATE_BOT, name="b2", allocation="0", **_NEW_BOT))
+    result = ok(run(rt, CommandKind.DELETE_BOT, bot_id="b2"))
+    assert result["archived"] is False
+    assert bot_row(db, "b2") is None
+    assert SqlBotMarkStore(db).marks(bot_id="b2") == []  # its empty marks go with it
+    ok(run(rt, CommandKind.CREATE_BOT, name="b2", allocation="0", **_NEW_BOT))
+
+
+def test_a_crash_halted_bot_can_be_deleted(rt: Runtime) -> None:
+    async def bad() -> None:
+        raise RuntimeError("boom")
+
+    asyncio.run(rt.supervisor.run_cycle({BOT: bad}))
+    ok(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    assert BOT not in rt.supervisor.halted
+
+
+def test_a_bot_halted_in_the_db_is_off_the_gate_and_can_still_be_deleted(
+    broker: SimulatedBroker,
+) -> None:
+    db = make_db()
+    seed(db)
+    update_bot(db, BOT, status=BotStatus.HALTED)
+    rt = runtime(db, broker)
+    rt.startup()
+    assert rt.gate.bot(BOT) is None
+    result = ok(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    assert result["archived"] is False  # never loaded, never traded: removed outright
+    assert bot_row(db, BOT) is None
+
+
 # ------------------------------------------------------------------ capital
 
 
@@ -262,7 +411,21 @@ def test_simulated_deposit_then_approve_to_trading_then_lock(rt: Runtime) -> Non
 def test_simulated_transfers_are_refused_outside_simulated_paper(db: Engine) -> None:
     live = Settings(trading_mode=TradingMode.LIVE, live_trading_confirmed=True)
     rt = runtime(db, sim_broker(), settings=live)
+    assert rt.simulates_transfers is False
     assert "paper mode" in failed(run(rt, CommandKind.SIMULATED_TRANSFER, amount="5"))
+
+
+def test_paper_on_a_real_broker_cannot_simulate_transfers(db: Engine) -> None:
+    """``pnpm engine`` runs Alpaca paper: its cash is Alpaca's, so the dashboard hides the forms
+    and the engine refuses the command (regression: the forms showed and always failed)."""
+    rt = runtime(db, sim_broker())
+    rt.broker = cast(Broker, object())  # any broker that isn't the simulated one
+    assert rt.simulates_transfers is False
+    rt.publish_state()
+    state = rt.snapshots.get(STATE_KEY)
+    assert state is not None
+    assert state.payload["simulated_transfers"] is False
+    assert "simulated broker" in failed(run(rt, CommandKind.SIMULATED_TRANSFER, amount="5"))
 
 
 # ------------------------------------------------------------------ safety

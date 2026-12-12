@@ -3,20 +3,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, delete, exists, or_, select
 from sqlalchemy.orm import Session
 
 from tradex_core.clock import Clock
 from tradex_core.market import AssetClass, InstrumentRef
 from tradex_db.models import Bot as BotRow
-from tradex_db.models import BotStatus, ProposalRow
+from tradex_db.models import BotDailyMarkRow, BotStatus, CapitalLedgerEntry, OrderRow, ProposalRow
 from tradex_db.research_store import SqlResearchStore, StoredReport
 from tradex_orchestrator.approvals import PendingProposal, ProposalStatus
 from tradex_orchestrator.autonomy import Autonomy
 from tradex_orchestrator.fusion import MAX_REPORT_AGE, ReportVerdict, ReportView
 from tradex_risk.bots import Bot
 
+_ZERO = Decimal(0)
 _AUTONOMY = {0: Autonomy.L0, 1: Autonomy.L1, 2: Autonomy.L2}  # L3 is not supported in v1
 
 
@@ -121,8 +123,10 @@ class BotConfig:
 
 
 def load_bots(engine: Engine) -> list[BotConfig]:
-    """Running and paused bots (halted ones stay off until you resume them)."""
-    query = select(BotRow).where(BotRow.status != BotStatus.HALTED).order_by(BotRow.name)
+    """Running and paused bots (halted ones stay off until you resume them; deleted ones are
+    gone for good)."""
+    off = (BotStatus.HALTED, BotStatus.DELETED)
+    query = select(BotRow).where(BotRow.status.not_in(off)).order_by(BotRow.name)
     out = []
     with Session(engine) as session:
         for row in session.scalars(query):
@@ -166,13 +170,39 @@ def insert_bot(engine: Engine, row: BotRow) -> None:
         session.add(row)
 
 
+def bot_has_history(engine: Engine, row: BotRow) -> bool:
+    """True if anything refers to the bot: orders, proposals, ledger rows, or daily marks with
+    money in them. Marks of a bot that sat at $0 doing nothing aren't history (spec 013)."""
+    marked = (BotDailyMarkRow.bot_id == row.name) & or_(
+        BotDailyMarkRow.allocation != _ZERO,
+        BotDailyMarkRow.unrealized_pnl.is_not(None) & (BotDailyMarkRow.unrealized_pnl != _ZERO),
+    )
+    checks = (
+        exists().where(OrderRow.bot_id == row.name),
+        exists().where(ProposalRow.bot_id == row.name),
+        exists().where(CapitalLedgerEntry.bot_id == row.id),
+        exists().where(marked),
+    )
+    with Session(engine) as session:
+        return any(session.scalar(select(check)) for check in checks)
+
+
+def remove_bot_row(engine: Engine, name: str) -> None:
+    """Remove a bot that never did anything, with its empty daily marks (its name is free)."""
+    with Session(engine) as session, session.begin():
+        session.execute(delete(BotDailyMarkRow).where(BotDailyMarkRow.bot_id == name))
+        session.execute(delete(BotRow).where(BotRow.name == name))
+
+
 __all__ = [
     "BotConfig",
     "DbReportSource",
     "SqlApprovalStore",
+    "bot_has_history",
     "bot_row",
     "insert_bot",
     "load_bots",
+    "remove_bot_row",
     "report_view",
     "update_bot",
 ]

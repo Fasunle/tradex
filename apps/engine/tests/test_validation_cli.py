@@ -11,7 +11,12 @@ from tradex_backtest.simulator import EquityPoint
 from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine import validation_job
 from tradex_engine.cli import main
-from tradex_engine.validation_job import STRATEGY_RETURNS_KEY, strategy_returns_payload
+from tradex_engine.validation_job import (
+    STRATEGY_RETURNS_KEY,
+    WALKFORWARD_PREFIX,
+    finite,
+    strategy_returns_payload,
+)
 
 RunCli = Callable[[list[str]], tuple[int, str]]
 
@@ -126,3 +131,53 @@ def test_returns_payload_needs_two_points_over_time() -> None:
     for curve in ([], same_time):
         with pytest.raises(ValueError, match="too short"):
             strategy_returns_payload("x", None, curve)
+
+
+def test_walkforward_keeps_the_latest_run_per_strategy_for_the_viewer(
+    run: RunCli, engine: Engine
+) -> None:
+    for strategy in ("trend_rotation", "pullback_mr"):
+        code, text = run([*WF, "--strategy", strategy])
+        assert code == 0, text
+    store = SqlSnapshotStore(engine)
+    assert [s.key for s in store.with_prefix(WALKFORWARD_PREFIX)] == [
+        "walkforward:pullback_mr",
+        "walkforward:trend_rotation",
+    ]
+    snap = store.get("walkforward:trend_rotation")
+    assert snap is not None
+    p = snap.payload
+    assert p["strategy"] == "trend_rotation"
+    assert p["sizing"] == "equal weight, 5"
+    assert p["objective"] == "sharpe"
+    assert len(p["returns"]) == len(p["equity"]) - 1
+    assert p["equity"][0]["ts"] == p["start"]
+    assert isinstance(p["equity"][0]["equity"], str)  # money stays a Decimal string
+    assert set(p["metrics"]) >= {"total_return", "sharpe", "max_drawdown", "trades"}
+    assert len(p["folds"]) >= 1
+    fold = p["folds"][0]
+    assert fold["index"] == 1
+    assert set(fold) == {
+        "index",
+        "train_start",
+        "train_end",
+        "test_start",
+        "test_end",
+        "params",
+        "train_score",
+        "test",
+    }
+    assert set(p["param_stability"]) == {"top_n", "trend_ma"}
+    assert all(c["count"] >= 1 for c in p["param_stability"]["top_n"])
+    # The goal wizard still reads the latest run of any strategy.
+    latest = store.get(STRATEGY_RETURNS_KEY)
+    assert latest is not None
+    assert latest.payload["strategy"] == "pullback_mr"  # the last run
+
+
+def test_non_finite_statistics_become_null() -> None:
+    """JSON has no Infinity (profit factor with no losing trade) and Postgres JSONB refuses it."""
+    assert finite(float("inf")) is None
+    assert finite(float("nan")) is None
+    assert finite(1.5) == 1.5
+    assert finite(3) == 3

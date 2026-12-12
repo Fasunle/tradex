@@ -232,6 +232,7 @@ def seeded(signed_in: Rig) -> Rig:
         "/capital",
         "/capital/ledger",
         "/capital/transfers",
+        "/capital/export.csv?kind=ledger",
         "/analytics/bots",
         "/audit",
         "/audit/verify",
@@ -252,9 +253,15 @@ def test_portfolio_comes_from_the_engine_snapshot(seeded: Rig) -> None:
     assert p["stale"] is False
     assert p["breakers"]["entries_enabled"] is True
     assert p["pending_approvals"] == 1
+    assert p["simulated_transfers"] is False  # not published (older engine): forms stay hidden
     seeded.clock.advance(timedelta(minutes=4))
     seeded.client.get("/auth/me")
     assert seeded.client.get("/portfolio").json()["stale"] is True
+
+
+def test_portfolio_says_when_the_engine_can_simulate_transfers(seeded: Rig) -> None:
+    seeded.ctx.snapshots.put("state", {**STATE, "simulated_transfers": True}, seeded.clock.now())
+    assert seeded.client.get("/portfolio").json()["simulated_transfers"] is True
 
 
 def test_portfolio_is_503_until_the_engine_publishes(signed_in: Rig) -> None:
@@ -291,6 +298,73 @@ def test_bots_list_and_detail(seeded: Rig) -> None:
     assert len(detail["recent_orders"]) == 4
     assert [c["kind"] for c in detail["recent_commands"]] == ["pause_bot"]
     assert seeded.client.get("/bots/nope").status_code == 404
+
+
+def test_deleted_bots_are_hidden_but_their_history_keeps_the_name(seeded: Rig) -> None:
+    """Spec 013: an archived bot leaves the lists and 404s; its orders still show its name."""
+    with Session(seeded.db) as s, s.begin():
+        row = s.query(Bot).filter_by(name=BOT).one()
+        row.status = BotStatus.DELETED
+    assert [b["id"] for b in seeded.client.get("/bots").json()] == ["eq-trend"]
+    assert seeded.client.get(f"/bots/{BOT}").status_code == 404
+    assert {o["bot_id"] for o in seeded.client.get("/orders").json()} == {BOT}
+    health = seeded.client.get("/analytics/health").json()
+    assert BOT not in [b["bot_id"] for b in health["bots"]]
+
+
+def test_bots_carry_their_money_summary(seeded: Rig) -> None:
+    bots = {b["id"]: b for b in seeded.client.get("/bots").json()}
+    assert D(bots[BOT]["allocation_used"]) == D(1000)  # 0.02 BTC at a 50,000 average cost
+    assert D(bots[BOT]["unrealized_pnl"]) == D(100)
+    # Average cost 111 (two buys + 1 fee each): 150 - 111 - 1 = 38, then 100 - 111 - 1 = -12.
+    assert D(bots[BOT]["realized_pnl"]) == D(26)
+    assert D(bots["eq-trend"]["allocation_used"]) == 0
+    assert D(bots["eq-trend"]["realized_pnl"]) == 0
+    assert bots["eq-trend"]["unrealized_pnl"] is None  # nothing held, nothing to mark
+
+
+def test_positions_show_stop_distance_time_in_trade_and_thesis(seeded: Rig) -> None:
+    with Session(seeded.db) as s, s.begin():
+        s.add_all([_order("b3", "buy", "0.02", 10), _fill("f5", "b3", "0.02", "50000", 10)])
+    for held in (
+        seeded.client.get("/positions").json()[0],
+        seeded.client.get(f"/bots/{BOT}").json()["positions"][0],
+        seeded.client.get("/portfolio").json()["positions"][0],
+    ):
+        assert held["stop_distance"] == "0.127273"  # (55,000 - 48,000) / 55,000
+        assert held["opened_at"].startswith((T0 + timedelta(minutes=10)).isoformat()[:19])
+        assert held["report_id"] == str(REPORT_ID)
+
+
+def test_a_position_without_a_stop_price_or_fills(signed_in: Rig) -> None:
+    seed(signed_in)
+    bare = {
+        "bot_id": BOT,
+        "symbol": "SOL/USD",
+        "venue": "alpaca",
+        "asset_class": "crypto",
+        "quantity": "1",
+        "average_price": "100",
+        "last_price": None,
+        "unrealized_pnl": None,
+        "stop": None,
+    }
+    signed_in.ctx.snapshots.put("state", {**STATE, "positions": [bare]}, T0)
+    held = signed_in.client.get("/positions").json()[0]
+    assert held["stop_distance"] is None
+    assert held["opened_at"] is None  # no fills for it: opened before our records
+    assert held["report_id"] is None
+
+
+def test_proposals_filter_by_bot(seeded: Rig) -> None:
+    assert len(seeded.client.get("/proposals", params={"bot_id": BOT}).json()) == 2
+    assert seeded.client.get("/proposals", params={"bot_id": "eq-trend"}).json() == []
+
+
+def test_strategies_come_from_the_engine(signed_in: Rig) -> None:
+    assert signed_in.client.get("/bots/strategies").json() == []  # engine not started yet
+    signed_in.ctx.snapshots.put("state", {**STATE, "strategies": ["pullback_mr", "trend"]}, T0)
+    assert signed_in.client.get("/bots/strategies").json() == ["pullback_mr", "trend"]
 
 
 def test_bots_without_an_engine_snapshot(signed_in: Rig) -> None:
@@ -342,6 +416,64 @@ def test_capital_balances_ledger_and_transfers(seeded: Rig) -> None:
     older = seeded.client.get("/capital/ledger", params={"before": ledger[1]["id"]}).json()
     assert len(older) == 4
     assert seeded.client.get("/capital/transfers").json()[0]["note"] == "seed"
+
+
+def test_capital_totals_across_venues(seeded: Rig) -> None:
+    group = uuid.uuid4()
+    legs = [
+        _ledger(group, LedgerEntryType.DEPOSIT, LedgerBucket.EXTERNAL, "-500", 4),
+        _ledger(group, LedgerEntryType.DEPOSIT, LedgerBucket.VAULT, "500", 4),
+    ]
+    for leg in legs:
+        leg.venue = "kraken"  # a second venue
+    with Session(seeded.db) as s, s.begin():
+        s.add_all(legs)
+    body = seeded.client.get("/capital").json()
+    assert [a["venue"] for a in body["accounts"]] == ["alpaca", "kraken"]
+    (total,) = body["totals"]
+    assert (total["venue"], total["currency"]) == ("all", "USD")
+    assert D(total["net_deposits"]) == D(10_500)
+    assert D(total["vault"]) == D(500)
+    assert D(total["trading_capital"]) == D(10_050)
+
+
+def test_ledger_filters_for_sweep_history(seeded: Rig) -> None:
+    rows = seeded.client.get(
+        "/capital/ledger", params={"entry_type": "realized_pnl", "bucket": "trading"}
+    ).json()
+    assert [(r["entry_type"], r["bucket"], D(r["amount"])) for r in rows] == [
+        ("realized_pnl", "trading", D(50))
+    ]
+    assert seeded.client.get("/capital/ledger", params={"entry_type": "sweep"}).json() == []
+    assert seeded.client.get("/capital/ledger", params={"entry_type": "x;"}).status_code == 422
+    assert seeded.client.get("/capital/ledger", params={"bucket": "nope"}).status_code == 422
+
+
+def test_csv_exports(seeded: Rig) -> None:
+    with Session(seeded.db) as s, s.begin():
+        s.add(
+            ExternalTransferRow(
+                venue="alpaca",
+                amount=D("-25.5"),
+                currency="USD",
+                detected_at=T0 + timedelta(days=1),
+                note='=HYPERLINK("http://evil")',
+            )
+        )
+    r = seeded.client.get("/capital/export.csv", params={"kind": "transfers"})
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/csv")
+    assert 'attachment; filename="tradex-transfers-' in r.headers["content-disposition"]
+    lines = r.text.splitlines()
+    assert lines[0] == "detected_at,venue,currency,amount,note"
+    assert lines[1].endswith(',-25.5,"\'=HYPERLINK(""http://evil"")"')  # text escaped
+    assert len(seeded.client.get("/capital/export.csv?kind=ledger").text.splitlines()) == 7
+    realized = seeded.client.get("/capital/export.csv?kind=realized").text.splitlines()
+    assert realized[0] == (
+        "closed_at,bot_id,symbol,quantity,average_cost,exit_price,fees,pnl,opened_at"
+    )
+    assert [line.split(",")[7] for line in realized[1:]] == ["38", "-12"]
+    assert seeded.client.get("/capital/export.csv?kind=secrets").status_code == 422
 
 
 def test_analytics_from_fills(seeded: Rig) -> None:

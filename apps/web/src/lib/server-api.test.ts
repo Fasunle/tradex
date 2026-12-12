@@ -9,9 +9,32 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ toString: () => "tradex_session=abc" }),
 }));
 
-const { loadGoals, loadHistory, loadPortfolio, loadProposals, loadReport, requestApi } = await import(
-  "./server-api"
-);
+const {
+  loadAnalytics,
+  loadAudit,
+  loadBacktest,
+  loadBacktests,
+  loadBot,
+  loadBotFills,
+  loadBotProposals,
+  loadBots,
+  loadCapital,
+  loadCryptoSymbols,
+  loadGoals,
+  loadHealth,
+  loadHistory,
+  loadMetrics,
+  loadPortfolio,
+  loadProposals,
+  loadRecentFills,
+  loadReport,
+  loadReports,
+  loadScorecard,
+  loadStrategies,
+  loadSweeps,
+  loadTransfers,
+  requestApi,
+} = await import("./server-api");
 
 function api(status: number, body: unknown, seen: string[] = []) {
   return createServerClient({
@@ -43,6 +66,67 @@ describe("server loaders", () => {
       "http://api.test/proposals?limit=100",
       "http://api.test/research/reports/r-1",
       "http://api.test/goals",
+    ]);
+  });
+
+  it("load the bots pages' data", async () => {
+    const seen: string[] = [];
+    const c = api(200, [], seen);
+    await loadBots(c);
+    await loadBot("eq 1", c);
+    await loadStrategies(c);
+    await loadBotProposals("eq-1", c);
+    await loadBotFills("eq-1", c);
+    await loadAnalytics(c);
+    expect(seen.map((s) => s.split(" ")[1])).toEqual([
+      "http://api.test/bots",
+      "http://api.test/bots/eq%201",
+      "http://api.test/bots/strategies",
+      "http://api.test/proposals?bot_id=eq-1&limit=50",
+      "http://api.test/fills?bot_id=eq-1&limit=100",
+      "http://api.test/analytics/bots",
+    ]);
+  });
+
+  it("load the capital, research and audit pages' data", async () => {
+    const seen: string[] = [];
+    const c = api(200, [], seen);
+    await loadCapital(c);
+    await loadTransfers(c);
+    await loadSweeps(c);
+    await loadReports(c);
+    await loadScorecard(c);
+    await loadAudit(undefined, c);
+    await loadAudit(51, c);
+    expect(seen.map((s) => s.split(" ")[1])).toEqual([
+      "http://api.test/capital",
+      "http://api.test/capital/transfers?limit=50",
+      "http://api.test/capital/ledger?entry_type=sweep&bucket=vault&limit=50",
+      "http://api.test/research/reports?limit=100",
+      "http://api.test/research/scorecard",
+      "http://api.test/audit?limit=50",
+      "http://api.test/audit?before=51&limit=50",
+    ]);
+  });
+
+  it("load the analytics and backtest pages' data", async () => {
+    const seen: string[] = [];
+    const c = api(200, [], seen);
+    await loadHealth(c);
+    await loadBacktests(c);
+    await loadBacktest("trend_rotation", c);
+    await loadMetrics({ range: "all" }, c);
+    await loadMetrics({ range: "1m", bot: "a", market: "crypto" }, c);
+    await loadCryptoSymbols(c);
+    await loadRecentFills(c);
+    expect(seen.map((s) => s.split(" ")[1])).toEqual([
+      "http://api.test/analytics/health",
+      "http://api.test/backtests",
+      "http://api.test/backtests/trend_rotation",
+      "http://api.test/analytics?range=all",
+      "http://api.test/analytics?range=1m&bot=a&market=crypto",
+      "http://api.test/market/crypto",
+      "http://api.test/fills?limit=500",
     ]);
   });
 

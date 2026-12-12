@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -30,6 +30,7 @@ __all__ = [
     "AssetClass",
     "AuditLog",
     "Bot",
+    "BotDailyMarkRow",
     "BotStatus",
     "CapitalLedgerEntry",
     "EngineCommandRow",
@@ -54,6 +55,7 @@ class BotStatus(enum.StrEnum):
     RUNNING = "running"
     PAUSED = "paused"
     HALTED = "halted"
+    DELETED = "deleted"  # archived (spec 013): hidden everywhere, name kept for its history
 
 
 class LedgerEntryType(enum.StrEnum):
@@ -411,3 +413,19 @@ class EquityPointRow(Base):
     equity: Mapped[Decimal] = mapped_column(ExactNumeric())
     cash: Mapped[Decimal] = mapped_column(ExactNumeric())
     trading_capital: Mapped[Decimal] = mapped_column(ExactNumeric())
+
+
+class BotDailyMarkRow(Base):
+    """A bot's allocation and unrealized P&L at the day's last state publish (spec 012 D2).
+
+    Realized P&L isn't stored: it comes from fills, so every page uses the same walk. Bots are
+    keyed by name, as everywhere the engine and API talk about them.
+    """
+
+    __tablename__ = "bot_daily_marks"
+
+    bot_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    day: Mapped[date] = mapped_column(primary_key=True)
+    allocation: Mapped[Decimal] = mapped_column(ExactNumeric())
+    unrealized_pnl: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    marked_at: Mapped[datetime] = mapped_column(UtcDateTime())

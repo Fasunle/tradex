@@ -17,6 +17,7 @@ from tradex_core.market import AssetClass, Bar, InstrumentRef, InstrumentSpec, T
 from tradex_db import models  # noqa: F401  (register models)
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.base import Base
+from tradex_db.bot_marks_store import SqlBotMarkStore
 
 pytestmark = pytest.mark.integration
 
@@ -127,4 +128,20 @@ def test_bar_store_roundtrip_on_postgres(cfg: Config) -> None:
     store.upsert_bars(ref, Timeframe.D1, bars)  # idempotent
     assert store.read_bars(ref, Timeframe.D1, t0, t0 + timedelta(days=3)) == bars
     assert store.latest_ts(ref, Timeframe.D1) == bars[-1].ts
+    engine.dispose()
+
+
+def test_bot_marks_roundtrip_on_postgres(cfg: Config) -> None:
+    command.upgrade(cfg, "head")
+    engine = create_engine(URL)
+    store = SqlBotMarkStore(engine)
+    at = datetime(2026, 12, 7, 23, 59, tzinfo=UTC)
+    store.record(at, "pg-bot", allocation=Decimal("1000.1234567891"), unrealized_pnl=None)
+    store.record(at, "pg-bot", allocation=Decimal(1000), unrealized_pnl=Decimal("-2.5"))
+    (mark,) = store.marks(bot_id="pg-bot")
+    assert (mark.day, mark.allocation, mark.unrealized_pnl) == (
+        at.date(),
+        Decimal(1000),
+        Decimal("-2.5"),
+    )
     engine.dispose()

@@ -48,3 +48,76 @@ export const loadReport = (id: string, api?: TradexClient) =>
   load((c) => c.GET("/research/reports/{report_id}", { params: { path: { report_id: id } } }), api);
 
 export const loadGoals = (api?: TradexClient) => load((c) => c.GET("/goals"), api);
+
+export type Bot = Schemas["BotOut"];
+export type BotDetail = Schemas["BotDetailOut"];
+export type Fill = Schemas["FillOut"];
+export type Order = Schemas["OrderOut"];
+export type BotAnalytics = Schemas["BotAnalyticsOut"];
+
+export const loadBots = (api?: TradexClient) => load((c) => c.GET("/bots"), api);
+
+export const loadBot = (id: string, api?: TradexClient) =>
+  load((c) => c.GET("/bots/{bot_id}", { params: { path: { bot_id: id } } }), api);
+
+export const loadStrategies = (api?: TradexClient) => load((c) => c.GET("/bots/strategies"), api);
+
+export const loadBotProposals = (id: string, api?: TradexClient) =>
+  load((c) => c.GET("/proposals", { params: { query: { bot_id: id, limit: 50 } } }), api);
+
+export const loadBotFills = (id: string, api?: TradexClient) =>
+  load((c) => c.GET("/fills", { params: { query: { bot_id: id, limit: 100 } } }), api);
+
+export const loadAnalytics = (api?: TradexClient) => load((c) => c.GET("/analytics/bots"), api);
+
+export type Capital = Schemas["CapitalOut"];
+export type LedgerEntry = Schemas["LedgerEntryOut"];
+export type Transfer = Schemas["TransferOut"];
+export type ReportSummary = Schemas["ReportOut"];
+export type Scorecard = Schemas["ScorecardOut"];
+export type AuditEntry = Schemas["AuditEntryOut"];
+
+export const loadCapital = (api?: TradexClient) => load((c) => c.GET("/capital"), api);
+
+export const loadTransfers = (api?: TradexClient) =>
+  load((c) => c.GET("/capital/transfers", { params: { query: { limit: 50 } } }), api);
+
+/** Sweeps into the vault: one leg per sweep (the vault side). */
+export const loadSweeps = (api?: TradexClient) =>
+  load((c) => c.GET("/capital/ledger", { params: { query: { entry_type: "sweep", bucket: "vault", limit: 50 } } }), api);
+
+export const loadReports = (api?: TradexClient) =>
+  load((c) => c.GET("/research/reports", { params: { query: { limit: 100 } } }), api);
+
+export const loadScorecard = (api?: TradexClient) => load((c) => c.GET("/research/scorecard"), api);
+
+export const loadAudit = (before: number | undefined, api?: TradexClient) =>
+  load((c) => c.GET("/audit", { params: { query: before ? { before, limit: 50 } : { limit: 50 } } }), api);
+
+export type Health = Schemas["PortfolioHealthOut"];
+export type BotHealth = Schemas["BotHealthOut"];
+export type BacktestSummary = Schemas["BacktestSummaryOut"];
+export type Backtest = Schemas["BacktestOut"];
+
+export const loadHealth = (api?: TradexClient) => load((c) => c.GET("/analytics/health"), api);
+
+export const loadBacktests = (api?: TradexClient) => load((c) => c.GET("/backtests"), api);
+
+export const loadBacktest = (strategy: string, api?: TradexClient) =>
+  load((c) => c.GET("/backtests/{strategy}", { params: { path: { strategy } } }), api);
+
+export type AnalyticsReport = Schemas["AnalyticsOut"];
+export interface AnalyticsFilters {
+  range: "1m" | "3m" | "1y" | "all";
+  bot?: string | undefined;
+  market?: "crypto" | "equity" | "fx" | undefined;
+}
+
+export const loadMetrics = ({ range, bot, market }: AnalyticsFilters, api?: TradexClient) =>
+  load((c) => c.GET("/analytics", { params: { query: { range, ...(bot ? { bot } : {}), ...(market ? { market } : {}) } } }), api);
+
+export const loadCryptoSymbols = (api?: TradexClient) => load((c) => c.GET("/market/crypto"), api);
+
+/** Recent fills (all bots) for the chart's entry and exit markers. */
+export const loadRecentFills = (api?: TradexClient) =>
+  load((c) => c.GET("/fills", { params: { query: { limit: 500 } } }), api);

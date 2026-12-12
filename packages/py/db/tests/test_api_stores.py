@@ -168,3 +168,13 @@ def test_snapshots_and_goals(db: Engine) -> None:
     assert snap.updated_at == T0 + timedelta(minutes=1)
     store.put_goals({"risk_level": "moderate", "max_drawdown": Decimal("0.15")}, T0)
     assert store.goals() == {"risk_level": "moderate", "max_drawdown": "0.15"}
+
+
+def test_snapshots_by_prefix_in_key_order(db: Engine) -> None:
+    store = SqlSnapshotStore(db)
+    store.put("walkforward:b", {"n": 2}, T0)
+    store.put("walkforward:a", {"n": 1}, T0)
+    store.put("walkforward_x", {"n": 3}, T0)  # '_' is not a LIKE wildcard here
+    store.put("state", {"n": 0}, T0)
+    assert [s.key for s in store.with_prefix("walkforward:")] == ["walkforward:a", "walkforward:b"]
+    assert store.with_prefix("nope:") == []

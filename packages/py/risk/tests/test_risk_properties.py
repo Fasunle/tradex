@@ -6,6 +6,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tradex_core.settings import TradingMode
+from tradex_risk.bots import BotBook, BotConfigError
 from tradex_risk.engine import RiskEngine
 from tradex_risk.gate import RiskGate
 from tradex_risk.limits import HARD_CAPS, PRESETS, RiskLevel
@@ -96,3 +97,36 @@ def test_no_sequence_breaks_a_cap(
             used = sum((h.market_value for h in holdings if h.bot_id == b.id), D(0))
             assert used <= b.allocation
         assert cash >= 0
+
+
+_bot_ops = st.lists(
+    st.tuples(
+        st.sampled_from(["add", "remove"]),
+        st.sampled_from(["a", "b", "c", "d"]),
+        st.integers(min_value=0, max_value=600),
+    ),
+    max_size=40,
+)
+
+
+@given(ops=_bot_ops)
+@settings(max_examples=200, deadline=None)
+def test_bot_book_allocated_is_the_remaining_bots_and_fits_capital(
+    ops: list[tuple[str, str, int]],
+) -> None:
+    """Spec 013: any sequence of creates and deletes keeps allocated = sum of the bots that
+    remain, and never above trading capital (deleting only ever frees allocation)."""
+    capital = Decimal(1000)
+    b = BotBook(capital)
+    for op, name, amount in ops:
+        before = b.allocated
+        try:
+            if op == "add":
+                b.upsert(bot(name, allocation=str(amount)))
+            else:
+                b.remove(name)
+                assert b.allocated <= before
+        except BotConfigError:
+            assert b.allocated == before  # a refused change changes nothing
+        assert b.allocated == sum((x.allocation for x in b), Decimal(0))
+        assert b.allocated <= capital

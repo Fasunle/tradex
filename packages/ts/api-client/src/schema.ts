@@ -4,6 +4,27 @@
  */
 
 export interface paths {
+    "/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Analytics
+         * @description Trade quality, execution, returns, attribution and chart data, filtered by bot, market
+         *     and range (by when a trade closed). Money as Decimal strings, ratios to 6 places.
+         */
+        get: operations["analytics_analytics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/analytics/bots": {
         parameters: {
             query?: never;
@@ -16,6 +37,27 @@ export interface paths {
          * @description Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown.
          */
         get: operations["bot_analytics_analytics_bots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/analytics/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Health
+         * @description 🟢 as backtested · 🟡 drifting · 🔴 broken · ⚪ not enough data, per bot and per market,
+         *     with a suggested action; plus drawdown and today's P&L against your limits. Suggestions only.
+         */
+        get: operations["health_analytics_health_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -138,6 +180,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backtests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Backtests
+         * @description One row per strategy that has been walk-forward tested, by strategy name.
+         */
+        get: operations["list_backtests_backtests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backtests/{strategy}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backtest
+         * @description Out-of-sample equity, metrics, folds and parameter stability of the latest run.
+         */
+        get: operations["get_backtest_backtests__strategy__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bots": {
         parameters: {
             query?: never;
@@ -159,6 +241,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bots/strategies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Strategies
+         * @description Strategies the engine can run, as it last published them (empty before it starts).
+         */
+        get: operations["list_strategies_bots_strategies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bots/{bot_id}": {
         parameters: {
             query?: never;
@@ -170,7 +272,12 @@ export interface paths {
         get: operations["get_bot_bots__bot_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Bot
+         * @description Delete a paused or halted bot with no position, working order or pending proposal.
+         *     It's archived (hidden, name kept for its history) or, if it never did anything, removed.
+         */
+        delete: operations["delete_bot_bots__bot_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -249,7 +356,7 @@ export interface paths {
         };
         /**
          * Capital
-         * @description Trading capital, vault, paid out and returns excluding deposits, per venue.
+         * @description Trading capital, vault, paid out and returns excluding deposits, per venue and in total.
          */
         get: operations["capital_capital_get"];
         put?: never;
@@ -280,6 +387,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/capital/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Csv
+         * @description Every transfer, ledger entry or closed trade as CSV, for your records (not tax advice).
+         */
+        get: operations["export_csv_capital_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/capital/ledger": {
         parameters: {
             query?: never;
@@ -287,7 +414,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Ledger */
+        /**
+         * Ledger
+         * @description Newest first; filter by kind and bucket (e.g. ``entry_type=sweep&bucket=vault``).
+         */
         get: operations["ledger_capital_ledger_get"];
         put?: never;
         post?: never;
@@ -583,6 +713,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/market/crypto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Crypto Symbols
+         * @description The crypto instruments the screen can show, as ``BTC/USD``.
+         */
+        get: operations["crypto_symbols_market_crypto_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/market/crypto/{pair}/book": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Book
+         * @description Top 20 levels each side, best first.
+         */
+        get: operations["book_market_crypto__pair__book_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/market/crypto/{pair}/candles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Candles
+         * @description Oldest first: up to 300 candles (daily ones from our stored bars).
+         */
+        get: operations["candles_market_crypto__pair__candles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/market/crypto/{pair}/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trades
+         * @description The latest 50 trades, newest first.
+         */
+        get: operations["trades_market_crypto__pair__trades_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders": {
         parameters: {
             query?: never;
@@ -803,6 +1013,35 @@ export interface components {
              */
             memo: string;
         };
+        /**
+         * AnalyticsOut
+         * @description Performance analytics (spec 012 D4), filtered by bot, market and range.
+         */
+        AnalyticsOut: {
+            /** Bot */
+            bot: string | null;
+            /** By Bot */
+            by_bot: components["schemas"]["SliceOut"][];
+            /** By Market */
+            by_market: components["schemas"]["SliceOut"][];
+            /** By Strategy */
+            by_strategy: components["schemas"]["SliceOut"][];
+            /** By Symbol */
+            by_symbol: components["schemas"]["SliceOut"][];
+            correlation: components["schemas"]["CorrelationOut"] | null;
+            /** Exposure */
+            exposure: components["schemas"]["ExposureOut"][];
+            /** Market */
+            market: string | null;
+            /** Monthly */
+            monthly: components["schemas"]["MonthReturnOut"][];
+            /** Range */
+            range: string;
+            returns: components["schemas"]["ReturnStatsOut"];
+            /** Rolling Sharpe */
+            rolling_sharpe: components["schemas"]["DayValueOut"][];
+            trades: components["schemas"]["TradeStatsOut"];
+        };
         /** AuditEntryOut */
         AuditEntryOut: {
             /** Action */
@@ -831,6 +1070,96 @@ export interface components {
             entries: number;
             /** Ok */
             ok: boolean;
+        };
+        /** BacktestOut */
+        BacktestOut: {
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Equity */
+            equity: components["schemas"]["EquityPointOut"][];
+            /** Fold Results */
+            fold_results: components["schemas"]["FoldOut"][];
+            /** Folds */
+            folds: number;
+            /** In Sample Score */
+            in_sample_score: string | null;
+            /** Metrics */
+            metrics: {
+                [key: string]: string | null;
+            };
+            /** Objective */
+            objective: string;
+            /** Out Of Sample Score */
+            out_of_sample_score: string | null;
+            /** Param Stability */
+            param_stability: {
+                [key: string]: components["schemas"]["ParamCountOut"][];
+            };
+            /**
+             * Ran At
+             * Format: date-time
+             */
+            ran_at: string;
+            /** Risk Level */
+            risk_level: string | null;
+            /** Sizing */
+            sizing: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Strategy */
+            strategy: string;
+        };
+        /** BacktestSummaryOut */
+        BacktestSummaryOut: {
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Folds */
+            folds: number;
+            /** Metrics */
+            metrics: {
+                [key: string]: string | null;
+            };
+            /**
+             * Ran At
+             * Format: date-time
+             */
+            ran_at: string;
+            /** Risk Level */
+            risk_level: string | null;
+            /** Sizing */
+            sizing: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Strategy */
+            strategy: string;
+        };
+        /** BookLevelOut */
+        BookLevelOut: {
+            /** Price */
+            price: string;
+            /** Size */
+            size: string;
+        };
+        /** BookOut */
+        BookOut: {
+            /** Asks */
+            asks: components["schemas"]["BookLevelOut"][];
+            /** At */
+            at: string | null;
+            /** Bids */
+            bids: components["schemas"]["BookLevelOut"][];
         };
         /** BotAnalyticsOut */
         BotAnalyticsOut: {
@@ -884,6 +1213,8 @@ export interface components {
             allocation: string;
             /** Allocation Currency */
             allocation_currency: string;
+            /** Allocation Used */
+            allocation_used: string;
             /** Asset Class */
             asset_class: string;
             /** Autonomy */
@@ -902,6 +1233,8 @@ export interface components {
             };
             /** Positions */
             positions: components["schemas"]["PositionOut"][];
+            /** Realized Pnl */
+            realized_pnl: string;
             /** Recent Commands */
             recent_commands: components["schemas"]["CommandOut"][];
             /** Recent Orders */
@@ -910,6 +1243,47 @@ export interface components {
             status: string;
             /** Strategy */
             strategy: string;
+            /** Unrealized Pnl */
+            unrealized_pnl: string | null;
+        };
+        /**
+         * BotHealthOut
+         * @description Is the bot behaving like its backtest (spec 012 D2)? A suggestion only.
+         */
+        BotHealthOut: {
+            /** Action */
+            action: string;
+            /** Asset Class */
+            asset_class: string;
+            /** Backtest Ran At */
+            backtest_ran_at: string | null;
+            /** Bot Id */
+            bot_id: string;
+            /** Days */
+            days: number;
+            /** Live Drawdown */
+            live_drawdown: string | null;
+            /** Live Return */
+            live_return: string | null;
+            /** P10 */
+            p10: string | null;
+            /** P2 5 */
+            p2_5: string | null;
+            /** P50 */
+            p50: string | null;
+            /** P95 Max Drawdown */
+            p95_max_drawdown: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "green" | "yellow" | "red" | "unknown";
+            /** Strategy */
+            strategy: string;
+            /** Z */
+            z: string | null;
         };
         /** BotOut */
         BotOut: {
@@ -917,6 +1291,8 @@ export interface components {
             allocation: string;
             /** Allocation Currency */
             allocation_currency: string;
+            /** Allocation Used */
+            allocation_used: string;
             /** Asset Class */
             asset_class: string;
             /** Autonomy */
@@ -933,10 +1309,14 @@ export interface components {
             params: {
                 [key: string]: unknown;
             };
+            /** Realized Pnl */
+            realized_pnl: string;
             /** Status */
             status: string;
             /** Strategy */
             strategy: string;
+            /** Unrealized Pnl */
+            unrealized_pnl: string | null;
         };
         /**
          * BotPatchIn
@@ -963,6 +1343,24 @@ export interface components {
             /** Reconciliation Halted */
             reconciliation_halted: boolean;
         };
+        /** CandleOut */
+        CandleOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Close */
+            close: string;
+            /** High */
+            high: string;
+            /** Low */
+            low: string;
+            /** Open */
+            open: string;
+            /** Volume */
+            volume: string;
+        };
         /** CapitalAccountOut */
         CapitalAccountOut: {
             /** Currency */
@@ -984,6 +1382,8 @@ export interface components {
         CapitalOut: {
             /** Accounts */
             accounts: components["schemas"]["CapitalAccountOut"][];
+            /** Totals */
+            totals: components["schemas"]["CapitalAccountOut"][];
         };
         /** CommandOut */
         CommandOut: {
@@ -1017,6 +1417,42 @@ export interface components {
             } | null;
             /** Status */
             status: string;
+        };
+        /** CorrelationOut */
+        CorrelationOut: {
+            /** Bots */
+            bots: string[];
+            /** Matrix */
+            matrix: (string | null)[][];
+        };
+        /** DayValueOut */
+        DayValueOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Value */
+            value: string;
+        };
+        /** EquityPointOut */
+        EquityPointOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Equity */
+            equity: string;
+        };
+        /** ExposureOut */
+        ExposureOut: {
+            /** Market */
+            market: string;
+            /** Share */
+            share: string | null;
+            /** Value */
+            value: string;
         };
         /** FeasibilityIn */
         FeasibilityIn: {
@@ -1070,6 +1506,41 @@ export interface components {
             side: string;
             /** Symbol */
             symbol: string;
+        };
+        /** FoldOut */
+        FoldOut: {
+            /** Index */
+            index: number;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Test */
+            test: {
+                [key: string]: string | null;
+            };
+            /**
+             * Test End
+             * Format: date-time
+             */
+            test_end: string;
+            /**
+             * Test Start
+             * Format: date-time
+             */
+            test_start: string;
+            /**
+             * Train End
+             * Format: date-time
+             */
+            train_end: string;
+            /** Train Score */
+            train_score: string | null;
+            /**
+             * Train Start
+             * Format: date-time
+             */
+            train_start: string;
         };
         /** GoalProgressOut */
         GoalProgressOut: {
@@ -1197,6 +1668,11 @@ export interface components {
             /** Start Equity */
             start_equity: string | null;
         };
+        /**
+         * LedgerBucket
+         * @enum {string}
+         */
+        LedgerBucket: "trading" | "vault" | "external" | "paid_out" | "market";
         /** LedgerEntryOut */
         LedgerEntryOut: {
             /** Amount */
@@ -1220,6 +1696,11 @@ export interface components {
             /** Venue */
             venue: string;
         };
+        /**
+         * LedgerEntryType
+         * @enum {string}
+         */
+        LedgerEntryType: "deposit" | "withdrawal" | "realized_pnl" | "fee" | "sweep_to_vault" | "unlock_from_vault" | "allocation_change" | "approve_to_trading" | "lock" | "sweep";
         /**
          * LimitsOut
          * @description What a risk level runs with at your drawdown tolerance (tradex_risk.limits).
@@ -1256,6 +1737,18 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** MarketHealthOut */
+        MarketHealthOut: {
+            /** Asset Class */
+            asset_class: string;
+            /** Bots */
+            bots: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "green" | "yellow" | "red" | "unknown";
+        };
         /** MeOut */
         MeOut: {
             /** Reauthenticated Until */
@@ -1267,6 +1760,13 @@ export interface components {
             session_started_at: string;
             /** Username */
             username: string;
+        };
+        /** MonthReturnOut */
+        MonthReturnOut: {
+            /** Month */
+            month: string;
+            /** Ret */
+            ret: string;
         };
         /** OrderOut */
         OrderOut: {
@@ -1313,6 +1813,32 @@ export interface components {
             /** Venue */
             venue: string;
         };
+        /** ParamCountOut */
+        ParamCountOut: {
+            /** Count */
+            count: number;
+            /** Value */
+            value: unknown;
+        };
+        /** PortfolioHealthOut */
+        PortfolioHealthOut: {
+            /** As Of */
+            as_of: string | null;
+            /** Bots */
+            bots: components["schemas"]["BotHealthOut"][];
+            /** Current Drawdown */
+            current_drawdown: string | null;
+            /** Cut Drawdown */
+            cut_drawdown: string | null;
+            /** Daily Loss Limit */
+            daily_loss_limit: string | null;
+            /** Daily Pnl */
+            daily_pnl: string | null;
+            /** Kill Drawdown */
+            kill_drawdown: string | null;
+            /** Markets */
+            markets: components["schemas"]["MarketHealthOut"][];
+        };
         /** PortfolioHistoryOut */
         PortfolioHistoryOut: {
             /** Benchmark Symbol */
@@ -1348,6 +1874,8 @@ export interface components {
             pnl_total: string;
             /** Positions */
             positions: components["schemas"]["PositionOut"][];
+            /** Simulated Transfers */
+            simulated_transfers: boolean;
             /** Stale */
             stale: boolean;
             /** Trading Capital */
@@ -1363,10 +1891,16 @@ export interface components {
             bot_id: string;
             /** Last Price */
             last_price: string | null;
+            /** Opened At */
+            opened_at?: string | null;
             /** Quantity */
             quantity: string;
+            /** Report Id */
+            report_id?: string | null;
             /** Stop */
             stop: string | null;
+            /** Stop Distance */
+            stop_distance?: string | null;
             /** Symbol */
             symbol: string;
             /** Unrealized Pnl */
@@ -1516,6 +2050,19 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /** ReturnStatsOut */
+        ReturnStatsOut: {
+            /** Days */
+            days: number;
+            /** Max Drawdown */
+            max_drawdown: string | null;
+            /** Sharpe */
+            sharpe: string | null;
+            /** Total Return */
+            total_return: string | null;
+            /** Volatility */
+            volatility: string | null;
+        };
         /** ScorecardOut */
         ScorecardOut: {
             /** As Of */
@@ -1531,6 +2078,15 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** SliceOut */
+        SliceOut: {
+            /** Key */
+            key: string;
+            /** Pnl */
+            pnl: string;
+            /** Trades */
+            trades: number;
+        };
         /** SourceOut */
         SourceOut: {
             /** End */
@@ -1544,6 +2100,55 @@ export interface components {
             label: string;
             /** Start */
             start: string;
+        };
+        /** TradeStatsOut */
+        TradeStatsOut: {
+            /** Average Hold Hours */
+            average_hold_hours: string | null;
+            /** Average Loss */
+            average_loss: string | null;
+            /** Average Win */
+            average_win: string | null;
+            /** Costs Share */
+            costs_share: string | null;
+            /** Expectancy */
+            expectancy: string | null;
+            /** Fees */
+            fees: string;
+            /** Gross Loss */
+            gross_loss: string;
+            /** Gross Profit */
+            gross_profit: string;
+            /** Losses */
+            losses: number;
+            /** Profit Factor */
+            profit_factor: string | null;
+            /** Realized Pnl */
+            realized_pnl: string;
+            /** Slippage Bps */
+            slippage_bps: string | null;
+            /** Slippage Fills */
+            slippage_fills: number;
+            /** Trades */
+            trades: number;
+            /** Win Rate */
+            win_rate: string | null;
+            /** Wins */
+            wins: number;
+        };
+        /** TradeTickOut */
+        TradeTickOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Price */
+            price: string;
+            /** Side */
+            side: string | null;
+            /** Size */
+            size: string;
         };
         /** TransferOut */
         TransferOut: {
@@ -1585,6 +2190,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    analytics_analytics_get: {
+        parameters: {
+            query?: {
+                bot?: string | null;
+                market?: ("crypto" | "equity" | "fx") | null;
+                range?: "1m" | "3m" | "1y" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bot_analytics_analytics_bots_get: {
         parameters: {
             query?: never;
@@ -1601,6 +2239,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BotAnalyticsOut"][];
+                };
+            };
+        };
+    };
+    health_analytics_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioHealthOut"];
                 };
             };
         };
@@ -1774,6 +2432,57 @@ export interface operations {
             };
         };
     };
+    list_backtests_backtests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestSummaryOut"][];
+                };
+            };
+        };
+    };
+    get_backtest_backtests__strategy__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                strategy: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_bots_bots_get: {
         parameters: {
             query?: never;
@@ -1832,6 +2541,26 @@ export interface operations {
             };
         };
     };
+    list_strategies_bots_strategies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
     get_bot_bots__bot_id__get: {
         parameters: {
             query?: never;
@@ -1850,6 +2579,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BotDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_bot_bots__bot_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique per command (e.g. a UUID); a replay returns the first command. */
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string | null;
+                "X-Reauth-TOTP"?: string | null;
+            };
+            path: {
+                bot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandOut"];
                 };
             };
             /** @description Validation Error */
@@ -2073,10 +2838,41 @@ export interface operations {
             };
         };
     };
+    export_csv_capital_export_csv_get: {
+        parameters: {
+            query: {
+                kind: "transfers" | "ledger" | "realized";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ledger_capital_ledger_get: {
         parameters: {
             query?: {
                 before?: number | null;
+                entry_type?: components["schemas"]["LedgerEntryType"] | null;
+                bucket?: components["schemas"]["LedgerBucket"] | null;
                 limit?: number;
             };
             header?: never;
@@ -2636,6 +3432,121 @@ export interface operations {
             };
         };
     };
+    crypto_symbols_market_crypto_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    book_market_crypto__pair__book_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pair: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    candles_market_crypto__pair__candles_get: {
+        parameters: {
+            query?: {
+                tf?: "15m" | "1h" | "1d";
+            };
+            header?: never;
+            path: {
+                pair: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CandleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trades_market_crypto__pair__trades_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pair: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TradeTickOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     orders_orders_get: {
         parameters: {
             query?: {
@@ -2755,6 +3666,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string | null;
+                bot_id?: string | null;
                 limit?: number;
             };
             header?: never;

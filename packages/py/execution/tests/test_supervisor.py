@@ -47,3 +47,17 @@ def test_fake_gate_resolves_only_open_reservations() -> None:
     assert not gate.release("nope")
     assert gate.commit("r1")
     assert not gate.release("r1")  # already resolved
+
+
+def test_forget_drops_a_deleted_bots_halt_quietly() -> None:
+    events = RecordingEvents()
+    sup = BotSupervisor(events)
+
+    async def bad() -> None:
+        raise RuntimeError("boom")
+
+    asyncio.run(sup.run_cycle({"b": bad}))
+    sup.forget("b")
+    sup.forget("never-halted")
+    assert sup.halted == {}
+    assert events.kinds() == ["bot_halted"]  # no "resumed": the bot is gone, not resumed

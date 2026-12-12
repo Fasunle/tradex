@@ -18,14 +18,18 @@ from tradex_api.context import ApiContext, RateLimiter
 from tradex_api.events import RedisEventSource
 from tradex_api.health import Check, ReadinessChecks
 from tradex_api.health import router as health_router
+from tradex_api.market import PublicCryptoData
 from tradex_api.routers import (
+    analytics,
     audit,
     auth,
+    backtests,
     bots,
     capital,
     commands,
     controls,
     goals,
+    market,
     portfolio,
     proposals,
     research,
@@ -40,7 +44,21 @@ from tradex_db.commands import SqlCommandStore
 from tradex_db.session import make_engine, ping
 from tradex_db.snapshot_store import SqlSnapshotStore
 
-ROUTERS = (auth, portfolio, bots, proposals, research, capital, controls, audit, goals, commands)
+ROUTERS = (
+    auth,
+    portfolio,
+    analytics,
+    backtests,
+    bots,
+    proposals,
+    research,
+    capital,
+    controls,
+    audit,
+    goals,
+    market,
+    commands,
+)
 
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -93,6 +111,7 @@ def default_context(settings: Settings, api: ApiSettings | None = None) -> ApiCo
         snapshots=SqlSnapshotStore(db),
         events=RedisEventSource(settings.redis_url.get_secret_value()),
         limiter=RateLimiter(api.auth_rate_per_minute),
+        market=PublicCryptoData(clock),
     )
 
 

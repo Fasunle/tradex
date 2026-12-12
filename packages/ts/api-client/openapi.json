@@ -28,6 +28,119 @@
         "title": "AmountIn",
         "type": "object"
       },
+      "AnalyticsOut": {
+        "description": "Performance analytics (spec 012 D4), filtered by bot, market and range.",
+        "properties": {
+          "bot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot"
+          },
+          "by_bot": {
+            "items": {
+              "$ref": "#/components/schemas/SliceOut"
+            },
+            "title": "By Bot",
+            "type": "array"
+          },
+          "by_market": {
+            "items": {
+              "$ref": "#/components/schemas/SliceOut"
+            },
+            "title": "By Market",
+            "type": "array"
+          },
+          "by_strategy": {
+            "items": {
+              "$ref": "#/components/schemas/SliceOut"
+            },
+            "title": "By Strategy",
+            "type": "array"
+          },
+          "by_symbol": {
+            "items": {
+              "$ref": "#/components/schemas/SliceOut"
+            },
+            "title": "By Symbol",
+            "type": "array"
+          },
+          "correlation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorrelationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exposure": {
+            "items": {
+              "$ref": "#/components/schemas/ExposureOut"
+            },
+            "title": "Exposure",
+            "type": "array"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market"
+          },
+          "monthly": {
+            "items": {
+              "$ref": "#/components/schemas/MonthReturnOut"
+            },
+            "title": "Monthly",
+            "type": "array"
+          },
+          "range": {
+            "title": "Range",
+            "type": "string"
+          },
+          "returns": {
+            "$ref": "#/components/schemas/ReturnStatsOut"
+          },
+          "rolling_sharpe": {
+            "items": {
+              "$ref": "#/components/schemas/DayValueOut"
+            },
+            "title": "Rolling Sharpe",
+            "type": "array"
+          },
+          "trades": {
+            "$ref": "#/components/schemas/TradeStatsOut"
+          }
+        },
+        "required": [
+          "range",
+          "bot",
+          "market",
+          "trades",
+          "returns",
+          "by_bot",
+          "by_strategy",
+          "by_symbol",
+          "by_market",
+          "monthly",
+          "rolling_sharpe",
+          "exposure",
+          "correlation"
+        ],
+        "title": "AnalyticsOut",
+        "type": "object"
+      },
       "AuditEntryOut": {
         "properties": {
           "action": {
@@ -96,6 +209,253 @@
           "broken_at"
         ],
         "title": "AuditVerifyOut",
+        "type": "object"
+      },
+      "BacktestOut": {
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "equity": {
+            "items": {
+              "$ref": "#/components/schemas/EquityPointOut"
+            },
+            "title": "Equity",
+            "type": "array"
+          },
+          "fold_results": {
+            "items": {
+              "$ref": "#/components/schemas/FoldOut"
+            },
+            "title": "Fold Results",
+            "type": "array"
+          },
+          "folds": {
+            "title": "Folds",
+            "type": "integer"
+          },
+          "in_sample_score": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Sample Score"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "objective": {
+            "title": "Objective",
+            "type": "string"
+          },
+          "out_of_sample_score": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Out Of Sample Score"
+          },
+          "param_stability": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/ParamCountOut"
+              },
+              "type": "array"
+            },
+            "title": "Param Stability",
+            "type": "object"
+          },
+          "ran_at": {
+            "format": "date-time",
+            "title": "Ran At",
+            "type": "string"
+          },
+          "risk_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Level"
+          },
+          "sizing": {
+            "title": "Sizing",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "ran_at",
+          "risk_level",
+          "sizing",
+          "start",
+          "end",
+          "folds",
+          "metrics",
+          "objective",
+          "in_sample_score",
+          "out_of_sample_score",
+          "equity",
+          "fold_results",
+          "param_stability"
+        ],
+        "title": "BacktestOut",
+        "type": "object"
+      },
+      "BacktestSummaryOut": {
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "folds": {
+            "title": "Folds",
+            "type": "integer"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "ran_at": {
+            "format": "date-time",
+            "title": "Ran At",
+            "type": "string"
+          },
+          "risk_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Level"
+          },
+          "sizing": {
+            "title": "Sizing",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategy",
+          "ran_at",
+          "risk_level",
+          "sizing",
+          "start",
+          "end",
+          "folds",
+          "metrics"
+        ],
+        "title": "BacktestSummaryOut",
+        "type": "object"
+      },
+      "BookLevelOut": {
+        "properties": {
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "price",
+          "size"
+        ],
+        "title": "BookLevelOut",
+        "type": "object"
+      },
+      "BookOut": {
+        "properties": {
+          "asks": {
+            "items": {
+              "$ref": "#/components/schemas/BookLevelOut"
+            },
+            "title": "Asks",
+            "type": "array"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "bids": {
+            "items": {
+              "$ref": "#/components/schemas/BookLevelOut"
+            },
+            "title": "Bids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "bids",
+          "asks"
+        ],
+        "title": "BookOut",
         "type": "object"
       },
       "BotAnalyticsOut": {
@@ -235,6 +595,10 @@
             "title": "Allocation Currency",
             "type": "string"
           },
+          "allocation_used": {
+            "title": "Allocation Used",
+            "type": "string"
+          },
           "asset_class": {
             "title": "Asset Class",
             "type": "string"
@@ -278,6 +642,10 @@
             "title": "Positions",
             "type": "array"
           },
+          "realized_pnl": {
+            "title": "Realized Pnl",
+            "type": "string"
+          },
           "recent_commands": {
             "items": {
               "$ref": "#/components/schemas/CommandOut"
@@ -299,6 +667,17 @@
           "strategy": {
             "title": "Strategy",
             "type": "string"
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pnl"
           }
         },
         "required": [
@@ -313,11 +692,161 @@
           "crashed",
           "params",
           "open_positions",
+          "allocation_used",
+          "unrealized_pnl",
+          "realized_pnl",
           "positions",
           "recent_orders",
           "recent_commands"
         ],
         "title": "BotDetailOut",
+        "type": "object"
+      },
+      "BotHealthOut": {
+        "description": "Is the bot behaving like its backtest (spec 012 D2)? A suggestion only.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "backtest_ran_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backtest Ran At"
+          },
+          "bot_id": {
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "live_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Drawdown"
+          },
+          "live_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Return"
+          },
+          "p10": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P10"
+          },
+          "p2_5": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P2 5"
+          },
+          "p50": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50"
+          },
+          "p95_max_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95 Max Drawdown"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "green",
+              "yellow",
+              "red",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z"
+          }
+        },
+        "required": [
+          "bot_id",
+          "strategy",
+          "asset_class",
+          "status",
+          "action",
+          "reason",
+          "days",
+          "live_return",
+          "live_drawdown",
+          "z",
+          "p2_5",
+          "p10",
+          "p50",
+          "p95_max_drawdown",
+          "backtest_ran_at"
+        ],
+        "title": "BotHealthOut",
         "type": "object"
       },
       "BotOut": {
@@ -328,6 +857,10 @@
           },
           "allocation_currency": {
             "title": "Allocation Currency",
+            "type": "string"
+          },
+          "allocation_used": {
+            "title": "Allocation Used",
             "type": "string"
           },
           "asset_class": {
@@ -366,6 +899,10 @@
             "title": "Params",
             "type": "object"
           },
+          "realized_pnl": {
+            "title": "Realized Pnl",
+            "type": "string"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -373,6 +910,17 @@
           "strategy": {
             "title": "Strategy",
             "type": "string"
+          },
+          "unrealized_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealized Pnl"
           }
         },
         "required": [
@@ -386,7 +934,10 @@
           "status",
           "crashed",
           "params",
-          "open_positions"
+          "open_positions",
+          "allocation_used",
+          "unrealized_pnl",
+          "realized_pnl"
         ],
         "title": "BotOut",
         "type": "object"
@@ -466,6 +1017,45 @@
         "title": "BreakersOut",
         "type": "object"
       },
+      "CandleOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "close": {
+            "title": "Close",
+            "type": "string"
+          },
+          "high": {
+            "title": "High",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "string"
+          },
+          "open": {
+            "title": "Open",
+            "type": "string"
+          },
+          "volume": {
+            "title": "Volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "CandleOut",
+        "type": "object"
+      },
       "CapitalAccountOut": {
         "properties": {
           "currency": {
@@ -517,10 +1107,18 @@
             },
             "title": "Accounts",
             "type": "array"
+          },
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/CapitalAccountOut"
+            },
+            "title": "Totals",
+            "type": "array"
           }
         },
         "required": [
-          "accounts"
+          "accounts",
+          "totals"
         ],
         "title": "CapitalOut",
         "type": "object"
@@ -599,6 +1197,108 @@
           "finished_at"
         ],
         "title": "CommandOut",
+        "type": "object"
+      },
+      "CorrelationOut": {
+        "properties": {
+          "bots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Bots",
+            "type": "array"
+          },
+          "matrix": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Matrix",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bots",
+          "matrix"
+        ],
+        "title": "CorrelationOut",
+        "type": "object"
+      },
+      "DayValueOut": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "value"
+        ],
+        "title": "DayValueOut",
+        "type": "object"
+      },
+      "EquityPointOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "equity": {
+            "title": "Equity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "equity"
+        ],
+        "title": "EquityPointOut",
+        "type": "object"
+      },
+      "ExposureOut": {
+        "properties": {
+          "market": {
+            "title": "Market",
+            "type": "string"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "market",
+          "value",
+          "share"
+        ],
+        "title": "ExposureOut",
         "type": "object"
       },
       "FeasibilityIn": {
@@ -758,6 +1458,76 @@
           "at"
         ],
         "title": "FillOut",
+        "type": "object"
+      },
+      "FoldOut": {
+        "properties": {
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "test": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Test",
+            "type": "object"
+          },
+          "test_end": {
+            "format": "date-time",
+            "title": "Test End",
+            "type": "string"
+          },
+          "test_start": {
+            "format": "date-time",
+            "title": "Test Start",
+            "type": "string"
+          },
+          "train_end": {
+            "format": "date-time",
+            "title": "Train End",
+            "type": "string"
+          },
+          "train_score": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Train Score"
+          },
+          "train_start": {
+            "format": "date-time",
+            "title": "Train Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "train_start",
+          "train_end",
+          "test_start",
+          "test_end",
+          "params",
+          "train_score",
+          "test"
+        ],
+        "title": "FoldOut",
         "type": "object"
       },
       "GoalProgressOut": {
@@ -1137,6 +1907,17 @@
         "title": "HistorySummaryOut",
         "type": "object"
       },
+      "LedgerBucket": {
+        "enum": [
+          "trading",
+          "vault",
+          "external",
+          "paid_out",
+          "market"
+        ],
+        "title": "LedgerBucket",
+        "type": "string"
+      },
       "LedgerEntryOut": {
         "properties": {
           "amount": {
@@ -1216,6 +1997,22 @@
         ],
         "title": "LedgerEntryOut",
         "type": "object"
+      },
+      "LedgerEntryType": {
+        "enum": [
+          "deposit",
+          "withdrawal",
+          "realized_pnl",
+          "fee",
+          "sweep_to_vault",
+          "unlock_from_vault",
+          "allocation_change",
+          "approve_to_trading",
+          "lock",
+          "sweep"
+        ],
+        "title": "LedgerEntryType",
+        "type": "string"
       },
       "LimitsOut": {
         "description": "What a risk level runs with at your drawdown tolerance (tradex_risk.limits).",
@@ -1304,6 +2101,35 @@
         "title": "LoginIn",
         "type": "object"
       },
+      "MarketHealthOut": {
+        "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "bots": {
+            "title": "Bots",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "green",
+              "yellow",
+              "red",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_class",
+          "status",
+          "bots"
+        ],
+        "title": "MarketHealthOut",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "reauthenticated_until": {
@@ -1334,6 +2160,24 @@
           "reauthenticated_until"
         ],
         "title": "MeOut",
+        "type": "object"
+      },
+      "MonthReturnOut": {
+        "properties": {
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "ret": {
+            "title": "Ret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "ret"
+        ],
+        "title": "MonthReturnOut",
         "type": "object"
       },
       "OrderOut": {
@@ -1443,6 +2287,120 @@
         "title": "OrderOut",
         "type": "object"
       },
+      "ParamCountOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "count"
+        ],
+        "title": "ParamCountOut",
+        "type": "object"
+      },
+      "PortfolioHealthOut": {
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "bots": {
+            "items": {
+              "$ref": "#/components/schemas/BotHealthOut"
+            },
+            "title": "Bots",
+            "type": "array"
+          },
+          "current_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Drawdown"
+          },
+          "cut_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cut Drawdown"
+          },
+          "daily_loss_limit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Loss Limit"
+          },
+          "daily_pnl": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Pnl"
+          },
+          "kill_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kill Drawdown"
+          },
+          "markets": {
+            "items": {
+              "$ref": "#/components/schemas/MarketHealthOut"
+            },
+            "title": "Markets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "bots",
+          "markets",
+          "current_drawdown",
+          "cut_drawdown",
+          "kill_drawdown",
+          "daily_pnl",
+          "daily_loss_limit"
+        ],
+        "title": "PortfolioHealthOut",
+        "type": "object"
+      },
       "PortfolioHistoryOut": {
         "properties": {
           "benchmark_symbol": {
@@ -1529,6 +2487,10 @@
             "title": "Positions",
             "type": "array"
           },
+          "simulated_transfers": {
+            "title": "Simulated Transfers",
+            "type": "boolean"
+          },
           "stale": {
             "title": "Stale",
             "type": "boolean"
@@ -1550,7 +2512,8 @@
           "pnl_total",
           "positions",
           "breakers",
-          "pending_approvals"
+          "pending_approvals",
+          "simulated_transfers"
         ],
         "title": "PortfolioOut",
         "type": "object"
@@ -1580,9 +2543,32 @@
             ],
             "title": "Last Price"
           },
+          "opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened At"
+          },
           "quantity": {
             "title": "Quantity",
             "type": "string"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
           },
           "stop": {
             "anyOf": [
@@ -1594,6 +2580,17 @@
               }
             ],
             "title": "Stop"
+          },
+          "stop_distance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Distance"
           },
           "symbol": {
             "title": "Symbol",
@@ -1986,6 +2983,67 @@
         "title": "ResumeIn",
         "type": "object"
       },
+      "ReturnStatsOut": {
+        "properties": {
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown"
+          },
+          "sharpe": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sharpe"
+          },
+          "total_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Return"
+          },
+          "volatility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volatility"
+          }
+        },
+        "required": [
+          "days",
+          "total_return",
+          "volatility",
+          "sharpe",
+          "max_drawdown"
+        ],
+        "title": "ReturnStatsOut",
+        "type": "object"
+      },
       "ScorecardOut": {
         "properties": {
           "as_of": {
@@ -2041,6 +3099,29 @@
         "title": "ScorecardOut",
         "type": "object"
       },
+      "SliceOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "pnl": {
+            "title": "Pnl",
+            "type": "string"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "pnl",
+          "trades"
+        ],
+        "title": "SliceOut",
+        "type": "object"
+      },
       "SourceOut": {
         "properties": {
           "end": {
@@ -2071,6 +3152,186 @@
           "end"
         ],
         "title": "SourceOut",
+        "type": "object"
+      },
+      "TradeStatsOut": {
+        "properties": {
+          "average_hold_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Hold Hours"
+          },
+          "average_loss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Loss"
+          },
+          "average_win": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Win"
+          },
+          "costs_share": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Costs Share"
+          },
+          "expectancy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expectancy"
+          },
+          "fees": {
+            "title": "Fees",
+            "type": "string"
+          },
+          "gross_loss": {
+            "title": "Gross Loss",
+            "type": "string"
+          },
+          "gross_profit": {
+            "title": "Gross Profit",
+            "type": "string"
+          },
+          "losses": {
+            "title": "Losses",
+            "type": "integer"
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profit Factor"
+          },
+          "realized_pnl": {
+            "title": "Realized Pnl",
+            "type": "string"
+          },
+          "slippage_bps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slippage Bps"
+          },
+          "slippage_fills": {
+            "title": "Slippage Fills",
+            "type": "integer"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          },
+          "win_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Win Rate"
+          },
+          "wins": {
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trades",
+          "wins",
+          "losses",
+          "win_rate",
+          "realized_pnl",
+          "gross_profit",
+          "gross_loss",
+          "profit_factor",
+          "average_win",
+          "average_loss",
+          "expectancy",
+          "average_hold_hours",
+          "fees",
+          "costs_share",
+          "slippage_bps",
+          "slippage_fills"
+        ],
+        "title": "TradeStatsOut",
+        "type": "object"
+      },
+      "TradeTickOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "size": {
+            "title": "Size",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "price",
+          "size",
+          "side"
+        ],
+        "title": "TradeTickOut",
         "type": "object"
       },
       "TransferOut": {
@@ -2160,6 +3421,94 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/analytics": {
+      "get": {
+        "description": "Trade quality, execution, returns, attribution and chart data, filtered by bot, market\nand range (by when a trade closed). Money as Decimal strings, ratios to 6 places.",
+        "operationId": "analytics_analytics_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bot",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_.\\-]{1,80}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bot"
+            }
+          },
+          {
+            "in": "query",
+            "name": "market",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "crypto",
+                    "equity",
+                    "fx"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Market"
+            }
+          },
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "1m",
+                "3m",
+                "1y",
+                "all"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analytics",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
     "/analytics/bots": {
       "get": {
         "description": "Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown.",
@@ -2183,6 +3532,28 @@
         "summary": "Bot Analytics",
         "tags": [
           "portfolio"
+        ]
+      }
+    },
+    "/analytics/health": {
+      "get": {
+        "description": "\ud83d\udfe2 as backtested \u00b7 \ud83d\udfe1 drifting \u00b7 \ud83d\udd34 broken \u00b7 \u26aa not enough data, per bot and per market,\nwith a suggested action; plus drawdown and today's P&L against your limits. Suggestions only.",
+        "operationId": "health_analytics_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "analytics"
         ]
       }
     },
@@ -2442,6 +3813,76 @@
         ]
       }
     },
+    "/backtests": {
+      "get": {
+        "description": "One row per strategy that has been walk-forward tested, by strategy name.",
+        "operationId": "list_backtests_backtests_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BacktestSummaryOut"
+                  },
+                  "title": "Response List Backtests Backtests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Backtests",
+        "tags": [
+          "backtests"
+        ]
+      }
+    },
+    "/backtests/{strategy}": {
+      "get": {
+        "description": "Out-of-sample equity, metrics, folds and parameter stability of the latest run.",
+        "operationId": "get_backtest_backtests__strategy__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "strategy",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9_]{1,64}$",
+              "title": "Strategy",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Backtest",
+        "tags": [
+          "backtests"
+        ]
+      }
+    },
     "/bots": {
       "get": {
         "operationId": "list_bots_bots_get",
@@ -2557,7 +3998,123 @@
         ]
       }
     },
+    "/bots/strategies": {
+      "get": {
+        "description": "Strategies the engine can run, as it last published them (empty before it starts).",
+        "operationId": "list_strategies_bots_strategies_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Strategies Bots Strategies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Strategies",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
     "/bots/{bot_id}": {
+      "delete": {
+        "description": "Delete a paused or halted bot with no position, working order or pending proposal.\nIt's archived (hidden, name kept for its history) or, if it never did anything, removed.",
+        "operationId": "delete_bot_bots__bot_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_.\\-]{1,80}$",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unique per command (e.g. a UUID); a replay returns the first command.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "Unique per command (e.g. a UUID); a replay returns the first command.",
+              "maxLength": 64,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9_.:\\-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Reauth-TOTP",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 6,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Reauth-Totp"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Bot",
+        "tags": [
+          "bots"
+        ]
+      },
       "get": {
         "operationId": "get_bot_bots__bot_id__get",
         "parameters": [
@@ -2995,7 +4552,7 @@
     },
     "/capital": {
       "get": {
-        "description": "Trading capital, vault, paid out and returns excluding deposits, per venue.",
+        "description": "Trading capital, vault, paid out and returns excluding deposits, per venue and in total.",
         "operationId": "capital_capital_get",
         "responses": {
           "200": {
@@ -3107,8 +4664,50 @@
         ]
       }
     },
+    "/capital/export.csv": {
+      "get": {
+        "description": "Every transfer, ledger entry or closed trade as CSV, for your records (not tax advice).",
+        "operationId": "export_csv_capital_export_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "transfers",
+                "ledger",
+                "realized"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Csv",
+        "tags": [
+          "capital"
+        ]
+      }
+    },
     "/capital/ledger": {
       "get": {
+        "description": "Newest first; filter by kind and bucket (e.g. ``entry_type=sweep&bucket=vault``).",
         "operationId": "ledger_capital_ledger_get",
         "parameters": [
           {
@@ -3126,6 +4725,38 @@
                 }
               ],
               "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entry_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LedgerEntryType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Entry Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LedgerBucket"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
             }
           },
           {
@@ -4248,6 +5879,187 @@
         ]
       }
     },
+    "/market/crypto": {
+      "get": {
+        "description": "The crypto instruments the screen can show, as ``BTC/USD``.",
+        "operationId": "crypto_symbols_market_crypto_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Crypto Symbols Market Crypto Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Crypto Symbols",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/market/crypto/{pair}/book": {
+      "get": {
+        "description": "Top 20 levels each side, best first.",
+        "operationId": "book_market_crypto__pair__book_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pair",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{1,12}-[A-Z]{2,6}$",
+              "title": "Pair",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Book",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/market/crypto/{pair}/candles": {
+      "get": {
+        "description": "Oldest first: up to 300 candles (daily ones from our stored bars).",
+        "operationId": "candles_market_crypto__pair__candles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pair",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{1,12}-[A-Z]{2,6}$",
+              "title": "Pair",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tf",
+            "required": false,
+            "schema": {
+              "default": "15m",
+              "enum": [
+                "15m",
+                "1h",
+                "1d"
+              ],
+              "title": "Tf",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CandleOut"
+                  },
+                  "title": "Response Candles Market Crypto  Pair  Candles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Candles",
+        "tags": [
+          "market"
+        ]
+      }
+    },
+    "/market/crypto/{pair}/trades": {
+      "get": {
+        "description": "The latest 50 trades, newest first.",
+        "operationId": "trades_market_crypto__pair__trades_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "pair",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z0-9]{1,12}-[A-Z]{2,6}$",
+              "title": "Pair",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TradeTickOut"
+                  },
+                  "title": "Response Trades Market Crypto  Pair  Trades Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trades",
+        "tags": [
+          "market"
+        ]
+      }
+    },
     "/orders": {
       "get": {
         "operationId": "orders_orders_get",
@@ -4478,6 +6290,23 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bot_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_.\\-]{1,80}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bot Id"
             }
           },
           {

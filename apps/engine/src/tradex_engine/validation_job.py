@@ -10,6 +10,7 @@ from decimal import Decimal
 from itertools import pairwise
 from typing import Any
 
+from tradex_backtest.metrics import Metrics
 from tradex_backtest.robustness import format_heatmap, heatmap
 from tradex_backtest.simulator import EquityPoint
 from tradex_backtest.walkforward import WalkForwardConfig, WalkForwardResult, walk_forward
@@ -187,4 +188,56 @@ def strategy_returns_payload(
         "end": curve[-1].ts.isoformat(),
         "periods_per_year": round(len(returns) / years),
         "returns": returns,
+    }
+
+
+WALKFORWARD_PREFIX = "walkforward:"  # one snapshot per strategy, the latest run (spec 012 D3)
+
+
+def finite(v: float | int) -> float | int | None:
+    """``None`` for inf/NaN: JSON has no Infinity and Postgres JSONB refuses it."""
+    return v if isinstance(v, int) or math.isfinite(v) else None
+
+
+def _metrics(m: Metrics) -> dict[str, float | int | None]:
+    return {k: finite(v) for k, v in m.as_dict().items()}
+
+
+def walkforward_payload(
+    res: WalkForwardResult, risk_level: str | None, sizing: str
+) -> dict[str, Any]:
+    """Everything the backtest viewer and the health bands need from one walk-forward run.
+
+    Extends :func:`strategy_returns_payload` (same ``returns`` and calendar) with the stitched
+    out-of-sample equity curve (Decimal money), metrics, folds and parameter stability.
+
+    Raises:
+        ValueError: when the out-of-sample curve is too short (see ``strategy_returns_payload``).
+    """
+    curve = res.oos.equity_curve
+    return {
+        **strategy_returns_payload(res.strategy_id, risk_level, curve),
+        "sizing": sizing,
+        "objective": res.objective,
+        "in_sample_score": finite(res.in_sample_score),
+        "out_of_sample_score": finite(res.out_of_sample_score),
+        "equity": [{"ts": p.ts.isoformat(), "equity": p.equity} for p in curve],
+        "metrics": _metrics(res.metrics),
+        "folds": [
+            {
+                "index": f.index,
+                "train_start": f.train_start.isoformat(),
+                "train_end": f.train_end.isoformat(),
+                "test_start": f.test_start.isoformat(),
+                "test_end": f.test_end.isoformat(),
+                "params": dict(f.params),
+                "train_score": finite(f.train_score),
+                "test": _metrics(f.test),
+            }
+            for f in res.folds
+        ],
+        "param_stability": {
+            name: [{"value": v, "count": n} for v, n in sorted(counts.items())]
+            for name, counts in res.param_counts().items()
+        },
     }

@@ -54,6 +54,7 @@ from tradex_engine.execution_wiring import (
 from tradex_engine.validation_job import (
     DEFAULT_GRIDS,
     STRATEGY_RETURNS_KEY,
+    WALKFORWARD_PREFIX,
     FactorRequest,
     WalkForwardRequest,
     format_factors,
@@ -61,6 +62,7 @@ from tradex_engine.validation_job import (
     run_factor_study,
     run_walk_forward,
     strategy_returns_payload,
+    walkforward_payload,
 )
 from tradex_execution.broker import Broker
 from tradex_quant.strategies import REGISTRY
@@ -220,12 +222,21 @@ def _broker_check(factory: Callable[[], Broker] | None, stream: TextIO) -> int:
     return 0 if check.ok else 1
 
 
-def _publish_returns(engine: Engine, result: WalkForwardResult, level: RiskLevel | None) -> None:
-    """Keep the out-of-sample returns for the goal wizard's feasibility check (spec 011 D3)."""
-    payload = strategy_returns_payload(
-        result.strategy_id, level.value if level else None, result.oos.equity_curve
+def _publish_returns(
+    engine: Engine, result: WalkForwardResult, level: RiskLevel | None, sizing: str
+) -> None:
+    """Keep the run: per strategy for the viewer and health bands (spec 012 D3), and as the
+    latest of any strategy for the goal wizard's feasibility check (spec 011 D3)."""
+    lvl = level.value if level else None
+    store, now = SqlSnapshotStore(engine), SystemClock().now()
+    store.put(
+        f"{WALKFORWARD_PREFIX}{result.strategy_id}", walkforward_payload(result, lvl, sizing), now
     )
-    SqlSnapshotStore(engine).put(STRATEGY_RETURNS_KEY, payload, SystemClock().now())
+    store.put(
+        STRATEGY_RETURNS_KEY,
+        strategy_returns_payload(result.strategy_id, lvl, result.oos.equity_curve),
+        now,
+    )
 
 
 def _store(engine_factory: Callable[[], Engine] | None) -> SqlBarStore:
@@ -299,7 +310,7 @@ def _validation(
             )
             sizing = f"risk engine ({level})" if level else f"equal weight, {args.max_positions}"
             text = format_walk_forward(result, sizing)
-            _publish_returns(engine, result, level)
+            _publish_returns(engine, result, level, sizing)
         else:
             rows, n_instruments = run_factor_study(
                 store,

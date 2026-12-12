@@ -146,3 +146,13 @@ def test_pause_and_capital_changes() -> None:
     assert b.consistent_with(D(800))
     with pytest.raises(BotConfigError):
         b.set_trading_capital(D(-1))
+
+
+def test_remove_releases_the_allocation_and_unknown_bots_fail() -> None:
+    b = BotBook(D(1000), [bot("a", allocation="600"), bot("b", allocation="400")])
+    b.remove("a")
+    assert b.get("a") is None
+    assert b.allocated == D(400)
+    b.upsert(bot("c", allocation="600"))  # the freed allocation can be used again
+    with pytest.raises(BotConfigError, match="unknown"):
+        b.remove("a")
