@@ -778,6 +778,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal
+         * @description Closed trades and buys that never happened, newest first, with why and in what market.
+         */
+        get: operations["journal_journal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/journal/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export
+         * @description Every trade and missed buy with its market conditions and result, for training.
+         */
+        get: operations["export_journal_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/market/crypto": {
         parameters: {
             query?: never;
@@ -1579,6 +1619,15 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** FactComparisonOut */
+        FactComparisonOut: {
+            /** Fact */
+            fact: string;
+            /** Lost */
+            lost: number;
+            /** Won */
+            won: number;
+        };
         /** FeasibilityIn */
         FeasibilityIn: {
             /** Horizon Years */
@@ -1793,6 +1842,79 @@ export interface components {
             /** Start Equity */
             start_equity: string | null;
         };
+        /** JournalOut */
+        JournalOut: {
+            /** Comparison */
+            comparison: components["schemas"]["FactComparisonOut"][];
+            /** Comparison Needs */
+            comparison_needs: number;
+            /** Even */
+            even: number;
+            /** Lost */
+            lost: number;
+            /** Missed */
+            missed: components["schemas"]["MissedTradeOut"][];
+            /** Missed Total */
+            missed_total: number;
+            /** Pnl */
+            pnl: string;
+            /** Trades */
+            trades: components["schemas"]["JournalTradeOut"][];
+            /** Won */
+            won: number;
+        };
+        /**
+         * JournalTradeOut
+         * @description One closed trade (one exit order) and why it was opened and closed (spec 019).
+         */
+        JournalTradeOut: {
+            /** Average Cost */
+            average_cost: string;
+            /** Bot Id */
+            bot_id: string;
+            /**
+             * Closed At
+             * Format: date-time
+             */
+            closed_at: string;
+            /** Entry Reason */
+            entry_reason: string | null;
+            /** Exit Price */
+            exit_price: string;
+            /** Exit Reason */
+            exit_reason: string;
+            /** Facts */
+            facts: {
+                [key: string]: number | null;
+            };
+            /** Hold Hours */
+            hold_hours: string | null;
+            /** Opened At */
+            opened_at: string | null;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Pnl */
+            pnl: string;
+            /** Pnl Pct */
+            pnl_pct: string | null;
+            /** Quantity */
+            quantity: string;
+            /** R Multiple */
+            r_multiple: string | null;
+            /** Regime */
+            regime: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "won" | "lost" | "even";
+            /** Strategy */
+            strategy: string | null;
+            /** Symbol */
+            symbol: string;
+        };
         /**
          * LedgerBucket
          * @enum {string}
@@ -1930,6 +2052,41 @@ export interface components {
             session_started_at: string;
             /** Username */
             username: string;
+        };
+        /**
+         * MissedTradeOut
+         * @description A buy the strategy wanted that never became a position.
+         */
+        MissedTradeOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Bot Id */
+            bot_id: string;
+            /** Detail */
+            detail: string;
+            /** Facts */
+            facts: {
+                [key: string]: number | null;
+            };
+            /** Outcome */
+            outcome: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Price */
+            price: string;
+            /** Reason */
+            reason: string;
+            /** Regime */
+            regime: string;
+            /** Strategy */
+            strategy: string;
+            /** Symbol */
+            symbol: string;
         };
         /** MonthReturnOut */
         MonthReturnOut: {
@@ -3773,6 +3930,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HealthOut"];
                 };
+            };
+        };
+    };
+    journal_journal_get: {
+        parameters: {
+            query?: {
+                bot?: string | null;
+                result?: ("won" | "lost" | "even") | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_journal_export_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

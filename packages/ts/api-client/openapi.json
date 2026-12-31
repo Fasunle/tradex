@@ -1520,6 +1520,29 @@
         "title": "ExposureOut",
         "type": "object"
       },
+      "FactComparisonOut": {
+        "properties": {
+          "fact": {
+            "title": "Fact",
+            "type": "string"
+          },
+          "lost": {
+            "title": "Lost",
+            "type": "number"
+          },
+          "won": {
+            "title": "Won",
+            "type": "number"
+          }
+        },
+        "required": [
+          "fact",
+          "won",
+          "lost"
+        ],
+        "title": "FactComparisonOut",
+        "type": "object"
+      },
       "FeasibilityIn": {
         "properties": {
           "horizon_years": {
@@ -2126,6 +2149,234 @@
         "title": "HistorySummaryOut",
         "type": "object"
       },
+      "JournalOut": {
+        "properties": {
+          "comparison": {
+            "items": {
+              "$ref": "#/components/schemas/FactComparisonOut"
+            },
+            "title": "Comparison",
+            "type": "array"
+          },
+          "comparison_needs": {
+            "title": "Comparison Needs",
+            "type": "integer"
+          },
+          "even": {
+            "title": "Even",
+            "type": "integer"
+          },
+          "lost": {
+            "title": "Lost",
+            "type": "integer"
+          },
+          "missed": {
+            "items": {
+              "$ref": "#/components/schemas/MissedTradeOut"
+            },
+            "title": "Missed",
+            "type": "array"
+          },
+          "missed_total": {
+            "title": "Missed Total",
+            "type": "integer"
+          },
+          "pnl": {
+            "title": "Pnl",
+            "type": "string"
+          },
+          "trades": {
+            "items": {
+              "$ref": "#/components/schemas/JournalTradeOut"
+            },
+            "title": "Trades",
+            "type": "array"
+          },
+          "won": {
+            "title": "Won",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "won",
+          "lost",
+          "even",
+          "pnl",
+          "missed_total",
+          "trades",
+          "missed",
+          "comparison",
+          "comparison_needs"
+        ],
+        "title": "JournalOut",
+        "type": "object"
+      },
+      "JournalTradeOut": {
+        "description": "One closed trade (one exit order) and why it was opened and closed (spec 019).",
+        "properties": {
+          "average_cost": {
+            "title": "Average Cost",
+            "type": "string"
+          },
+          "bot_id": {
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "title": "Closed At",
+            "type": "string"
+          },
+          "entry_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Reason"
+          },
+          "exit_price": {
+            "title": "Exit Price",
+            "type": "string"
+          },
+          "exit_reason": {
+            "title": "Exit Reason",
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Facts",
+            "type": "object"
+          },
+          "hold_hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hold Hours"
+          },
+          "opened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened At"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "pnl": {
+            "title": "Pnl",
+            "type": "string"
+          },
+          "pnl_pct": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pnl Pct"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "r_multiple": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Multiple"
+          },
+          "regime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime"
+          },
+          "result": {
+            "enum": [
+              "won",
+              "lost",
+              "even"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_id",
+          "strategy",
+          "symbol",
+          "result",
+          "opened_at",
+          "closed_at",
+          "quantity",
+          "average_cost",
+          "exit_price",
+          "pnl",
+          "pnl_pct",
+          "r_multiple",
+          "hold_hours",
+          "entry_reason",
+          "exit_reason",
+          "params",
+          "regime",
+          "facts"
+        ],
+        "title": "JournalTradeOut",
+        "type": "object"
+      },
       "LedgerBucket": {
         "enum": [
           "trading",
@@ -2509,6 +2760,82 @@
           "reauthenticated_until"
         ],
         "title": "MeOut",
+        "type": "object"
+      },
+      "MissedTradeOut": {
+        "description": "A buy the strategy wanted that never became a position.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "bot_id": {
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Facts",
+            "type": "object"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "price": {
+            "title": "Price",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "regime": {
+            "title": "Regime",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "bot_id",
+          "strategy",
+          "symbol",
+          "price",
+          "reason",
+          "outcome",
+          "detail",
+          "params",
+          "regime",
+          "facts"
+        ],
+        "title": "MissedTradeOut",
         "type": "object"
       },
       "MonthReturnOut": {
@@ -6647,6 +6974,105 @@
         "summary": "Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/journal": {
+      "get": {
+        "description": "Closed trades and buys that never happened, newest first, with why and in what market.",
+        "operationId": "journal_journal_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "bot",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Za-z0-9_.\\-]{1,80}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bot"
+            }
+          },
+          {
+            "in": "query",
+            "name": "result",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "won",
+                    "lost",
+                    "even"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Result"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Journal",
+        "tags": [
+          "journal"
+        ]
+      }
+    },
+    "/journal/export.csv": {
+      "get": {
+        "description": "Every trade and missed buy with its market conditions and result, for training.",
+        "operationId": "export_journal_export_csv_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Export",
+        "tags": [
+          "journal"
         ]
       }
     },

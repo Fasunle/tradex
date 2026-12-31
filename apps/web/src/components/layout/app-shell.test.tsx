@@ -34,6 +34,7 @@ describe("AppShell", () => {
       ["Bots", "/bots"],
       ["Crypto", "/crypto"],
       ["Analytics", "/analytics"],
+      ["Journal", "/journal"],
       ["Backtests", "/backtests"],
     ] as const) {
       expect(screen.getByRole("link", { name })).toHaveAttribute("href", href);

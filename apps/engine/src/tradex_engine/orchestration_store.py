@@ -18,11 +18,13 @@ from tradex_db.models import (
     CapitalLedgerEntry,
     OrderRow,
     ProposalRow,
+    TradeDecisionRow,
 )
 from tradex_db.research_store import SqlResearchStore, StoredReport
 from tradex_orchestrator.approvals import PendingProposal, ProposalStatus
 from tradex_orchestrator.autonomy import Autonomy
 from tradex_orchestrator.fusion import MAX_REPORT_AGE, ReportVerdict, ReportView
+from tradex_orchestrator.journal import DecisionRecord
 from tradex_risk.bots import Bot
 from tradex_risk.limits import LOSS_CEILINGS, LossLimits
 from tradex_risk.loss_state import LossState
@@ -47,6 +49,38 @@ def _proposal(row: ProposalRow) -> PendingProposal:
         detail=row.detail,
         client_order_id=row.client_order_id,
     )
+
+
+class SqlDecisionLog:
+    """The trade journal (spec 019): one row per decision, never changed afterwards."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def record(self, decision: DecisionRecord) -> None:
+        d = decision
+        with Session(self._engine) as session, session.begin():
+            session.add(
+                TradeDecisionRow(
+                    at=d.at,
+                    bot_id=d.bot_id,
+                    strategy=d.strategy,
+                    params=dict(d.params),
+                    symbol=d.ref.symbol,
+                    asset_class=d.ref.asset_class.value,
+                    intent=d.intent.value,
+                    price=d.price,
+                    stop=d.stop,
+                    strength=None if d.strength is None else round(Decimal(str(d.strength)), 6),
+                    reason=d.reason[:1000],
+                    regime=d.regime,
+                    facts=dict(d.facts),
+                    outcome=d.outcome.value,
+                    detail=d.detail[:500],
+                    reservation_id=d.reservation_id,
+                    client_order_id=d.client_order_id,
+                )
+            )
 
 
 class SqlApprovalStore:

@@ -38,6 +38,7 @@ from tradex_engine.orchestration_store import (
     BotConfig,
     DbReportSource,
     SqlApprovalStore,
+    SqlDecisionLog,
     SqlLossStore,
     load_bots,
 )
@@ -396,7 +397,15 @@ def build_runtime(
     )
     reports = DbReportSource(SqlResearchStore(db), clock)
     cycle = TradingCycle(
-        gate, oms, queue, reports=reports, view=view, clock=clock, events=sink, specs=specs
+        gate,
+        oms,
+        queue,
+        reports=reports,
+        view=view,
+        clock=clock,
+        events=sink,
+        specs=specs,
+        journal=SqlDecisionLog(db),
     )
     lot_steps: Mapping[str, Decimal] = {r.symbol: s.lot_step for r, s in specs.items()}
     reconciler = Reconciler(oms, broker, gate, clock, sink, book=book, lot_steps=lot_steps)

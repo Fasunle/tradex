@@ -22,8 +22,10 @@ from tradex_orchestrator.approvals import ApprovalQueue, InMemoryApprovalStore
 from tradex_orchestrator.autonomy import Autonomy
 from tradex_orchestrator.cycle import BotRun, TradingCycle
 from tradex_orchestrator.fusion import ReportVerdict, ReportView
+from tradex_orchestrator.journal import DecisionRecord
 from tradex_orchestrator.snapshot import EquityMarks, snapshot
 from tradex_quant.regime import RISK_ON, RegimeState
+from tradex_quant.series import PriceSeries
 from tradex_quant.strategy import Direction, MarketContext, Signal
 from tradex_risk.bots import Bot, BotBook
 from tradex_risk.engine import RiskEngine
@@ -91,9 +93,10 @@ class SimView:
 
     world: PaperWorld
     regime: RegimeState = RISK_ON
+    series: Mapping[InstrumentRef, PriceSeries] = field(default_factory=dict)
 
     def context(self, bot_id: str, as_of: datetime) -> MarketContext:
-        return MarketContext(as_of, {}, self.regime)
+        return MarketContext(as_of, self.series, self.regime)
 
     def market(self, ref: InstrumentRef) -> MarketInfo:
         now = self.world.clock.now()
@@ -115,6 +118,19 @@ class SimView:
             trading_capital=start,
             marks=EquityMarks(start, start, start),
         )
+
+
+class RecordingLog:
+    """A decision journal in memory; ``error`` makes every write fail."""
+
+    def __init__(self) -> None:
+        self.records: list[DecisionRecord] = []
+        self.error: Exception | None = None
+
+    def record(self, decision: DecisionRecord) -> None:
+        if self.error is not None:
+            raise self.error
+        self.records.append(decision)
 
 
 class PaperWorld:
@@ -166,6 +182,7 @@ class PaperWorld:
         )
         self.reports = StaticReports()
         self.view = SimView(self)
+        self.journal = RecordingLog()
         self.cycle = TradingCycle(
             self.gate,
             self.oms,
@@ -175,6 +192,7 @@ class PaperWorld:
             clock=self.clock,
             events=self.events,
             specs=self.specs,
+            journal=self.journal,
         )
 
     def move(self, ref: InstrumentRef, price: str) -> None:

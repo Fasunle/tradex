@@ -22,6 +22,7 @@ vi.mock("@/components/analytics/analytics-sections", () => ({
   MetricsFromSearch: () => <p>metrics</p>,
   ScoresSection: () => <p>scores</p>,
 }));
+vi.mock("@/components/journal/journal-sections", () => ({ JournalFromSearch: () => <p>journal</p> }));
 vi.mock("@/components/backtests/backtest-sections", () => ({
   BacktestsOverview: () => <p>backtests</p>,
   BacktestFromParams: () => <p>backtest detail</p>,
@@ -37,6 +38,7 @@ vi.mock("@/components/goals/goals-loader", () => ({ GoalsLoader: vi.fn(() => <p>
 vi.mock("@/components/auth/login-from-search", () => ({ LoginFromSearch: () => <p>login form</p> }));
 
 import AnalyticsPage from "./analytics/page";
+import JournalPage from "./journal/page";
 import AuditPage from "./audit/page";
 import BacktestPage from "./backtests/[strategy]/page";
 import BacktestsPage from "./backtests/page";
@@ -66,6 +68,11 @@ describe("pages frame their sections", () => {
     expect(screen.getByText("inbox")).toBeInTheDocument();
     render(<ProposalPage params={Promise.resolve({ id: "p1" })} />);
     expect(screen.getByText("detail")).toBeInTheDocument();
+  });
+
+  it("journal", () => {
+    render(<JournalPage searchParams={Promise.resolve({})} />);
+    expect(screen.getByText("journal")).toBeInTheDocument();
   });
 
   it("analytics and backtests", async () => {

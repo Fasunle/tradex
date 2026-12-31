@@ -22,6 +22,7 @@ const {
   loadCryptoSymbols,
   loadGoals,
   loadHealth,
+  loadJournal,
   loadScores,
   loadHistory,
   loadMetrics,
@@ -115,6 +116,8 @@ describe("server loaders", () => {
     const c = api(200, [], seen);
     await loadHealth(c);
     await loadScores(c);
+    await loadJournal({}, c);
+    await loadJournal({ bot: "b1", result: "lost" }, c);
     await loadBacktests(c);
     await loadBacktest("trend_rotation", c);
     await loadMetrics({ range: "all" }, c);
@@ -124,6 +127,8 @@ describe("server loaders", () => {
     expect(seen.map((s) => s.split(" ")[1])).toEqual([
       "http://api.test/analytics/health",
       "http://api.test/analytics/scores",
+      "http://api.test/journal",
+      "http://api.test/journal?bot=b1&result=lost",
       "http://api.test/backtests",
       "http://api.test/backtests/trend_rotation",
       "http://api.test/analytics?range=all",

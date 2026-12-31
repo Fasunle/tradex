@@ -108,6 +108,17 @@ export type StrategyScore = Schemas["StrategyScoreOut"];
 
 export const loadScores = (api?: TradexClient) => load((c) => c.GET("/analytics/scores"), api);
 
+export type Journal = Schemas["JournalOut"];
+export type JournalTrade = Schemas["JournalTradeOut"];
+export type MissedTrade = Schemas["MissedTradeOut"];
+export interface JournalFilters {
+  bot?: string | undefined;
+  result?: JournalTrade["result"] | undefined;
+}
+
+export const loadJournal = ({ bot, result }: JournalFilters, api?: TradexClient) =>
+  load((c) => c.GET("/journal", { params: { query: { ...(bot ? { bot } : {}), ...(result ? { result } : {}) } } }), api);
+
 export const loadBacktests = (api?: TradexClient) => load((c) => c.GET("/backtests"), api);
 
 export const loadBacktest = (strategy: string, api?: TradexClient) =>

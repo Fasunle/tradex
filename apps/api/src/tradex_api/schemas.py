@@ -384,6 +384,63 @@ class ScoresOut(BaseModel):
     strategies: list[StrategyScoreOut]
 
 
+class JournalTradeOut(BaseModel):
+    """One closed trade (one exit order) and why it was opened and closed (spec 019)."""
+
+    bot_id: str
+    strategy: str | None
+    symbol: str
+    result: Literal["won", "lost", "even"]
+    opened_at: datetime | None
+    closed_at: datetime
+    quantity: Decimal
+    average_cost: Decimal
+    exit_price: Decimal
+    pnl: Decimal  # after fees
+    pnl_pct: Decimal | None  # of what the position cost
+    r_multiple: Decimal | None  # P&L over the loss planned at the stop: -1 = the full stop
+    hold_hours: Decimal | None
+    entry_reason: str | None  # None: opened before the journal existed
+    exit_reason: str
+    params: dict[str, Any]
+    regime: str | None
+    facts: dict[str, float | None]  # market conditions at the buy decision
+
+
+class MissedTradeOut(BaseModel):
+    """A buy the strategy wanted that never became a position."""
+
+    at: datetime
+    bot_id: str
+    strategy: str
+    symbol: str
+    price: Decimal
+    reason: str
+    outcome: str
+    detail: str
+    params: dict[str, Any]
+    regime: str
+    facts: dict[str, float | None]
+
+
+class FactComparisonOut(BaseModel):
+    fact: str
+    won: float  # average over winning trades
+    lost: float
+
+
+class JournalOut(BaseModel):
+    won: int
+    lost: int
+    even: int
+    pnl: Decimal
+    missed_total: int
+    trades: list[JournalTradeOut]  # newest first
+    missed: list[MissedTradeOut]  # newest first
+    comparison: list[FactComparisonOut]  # empty until there are enough wins and losses
+    comparison_needs: int  # wins and losses needed, each
+
+
 class MarketHealthOut(BaseModel):
     asset_class: str
     status: Literal["green", "yellow", "red", "unknown"]  # the worst known status of its bots

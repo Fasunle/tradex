@@ -436,6 +436,32 @@ class BotDailyMarkRow(Base):
     marked_at: Mapped[datetime] = mapped_column(UtcDateTime())
 
 
+class TradeDecisionRow(Base):
+    """Every trade a strategy decided on, with the market at that moment (spec 019). Only ever
+    added to. ``reservation_id`` and ``client_order_id`` link it to its proposal and order."""
+
+    __tablename__ = "trade_decisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(UtcDateTime(), index=True)
+    bot_id: Mapped[str] = mapped_column(String(80), index=True)
+    strategy: Mapped[str] = mapped_column(String(64))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON)
+    symbol: Mapped[str] = mapped_column(String(32))
+    asset_class: Mapped[str] = mapped_column(String(16))
+    intent: Mapped[str] = mapped_column(String(8))  # entry | exit
+    price: Mapped[Decimal] = mapped_column(ExactNumeric())
+    stop: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    strength: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    reason: Mapped[str] = mapped_column(String(1000))
+    regime: Mapped[str] = mapped_column(String(16))
+    facts: Mapped[dict[str, float | None]] = mapped_column(JSON)
+    outcome: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str] = mapped_column(String(500))
+    reservation_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    client_order_id: Mapped[str | None] = mapped_column(String(64), index=True)
+
+
 class BotLossStateRow(Base):
     """What a bot's loss limits are measured against (spec 015), stored so that a restart never
     forgets a loss. One row per bot, keyed by name."""
