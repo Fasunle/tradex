@@ -1100,6 +1100,114 @@
         "title": "BotPatchIn",
         "type": "object"
       },
+      "BotScoreOut": {
+        "description": "A bot's score and what to do with its funds. Advice only: nothing applies it.",
+        "properties": {
+          "advice": {
+            "enum": [
+              "raise",
+              "keep",
+              "reduce",
+              "close",
+              "too_early"
+            ],
+            "title": "Advice",
+            "type": "string"
+          },
+          "allocation": {
+            "title": "Allocation",
+            "type": "string"
+          },
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "bot_id": {
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "max_drawdown": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Drawdown"
+          },
+          "realized_pnl": {
+            "title": "Realized Pnl",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoreOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "suggested_allocation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Allocation"
+          },
+          "total_return": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Return"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bot_id",
+          "strategy",
+          "asset_class",
+          "score",
+          "advice",
+          "reason",
+          "allocation",
+          "suggested_allocation",
+          "days",
+          "trades",
+          "realized_pnl",
+          "total_return",
+          "max_drawdown"
+        ],
+        "title": "BotScoreOut",
+        "type": "object"
+      },
       "BreakersOut": {
         "properties": {
           "entries_enabled": {
@@ -3285,6 +3393,40 @@
         "title": "ReturnStatsOut",
         "type": "object"
       },
+      "ScoreOut": {
+        "description": "0-100 (spec 017) and the points behind it.",
+        "properties": {
+          "drawdown": {
+            "title": "Drawdown",
+            "type": "string"
+          },
+          "reliability": {
+            "title": "Reliability",
+            "type": "string"
+          },
+          "risk_return": {
+            "title": "Risk Return",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "trade_quality": {
+            "title": "Trade Quality",
+            "type": "string"
+          }
+        },
+        "required": [
+          "total",
+          "risk_return",
+          "drawdown",
+          "trade_quality",
+          "reliability"
+        ],
+        "title": "ScoreOut",
+        "type": "object"
+      },
       "ScorecardOut": {
         "properties": {
           "as_of": {
@@ -3340,6 +3482,30 @@
         "title": "ScorecardOut",
         "type": "object"
       },
+      "ScoresOut": {
+        "properties": {
+          "bots": {
+            "items": {
+              "$ref": "#/components/schemas/BotScoreOut"
+            },
+            "title": "Bots",
+            "type": "array"
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/StrategyScoreOut"
+            },
+            "title": "Strategies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bots",
+          "strategies"
+        ],
+        "title": "ScoresOut",
+        "type": "object"
+      },
       "SliceOut": {
         "properties": {
           "key": {
@@ -3393,6 +3559,93 @@
           "end"
         ],
         "title": "SourceOut",
+        "type": "object"
+      },
+      "StrategyScoreOut": {
+        "description": "A strategy rated by the lower of its backtest and live scores.",
+        "properties": {
+          "backtest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoreOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "backtest_ran_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backtest Ran At"
+          },
+          "bots": {
+            "title": "Bots",
+            "type": "integer"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScoreOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rating": {
+            "enum": [
+              "good",
+              "fair",
+              "poor",
+              "unrated"
+            ],
+            "title": "Rating",
+            "type": "string"
+          },
+          "realized_pnl": {
+            "title": "Realized Pnl",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          },
+          "trades": {
+            "title": "Trades",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "strategy",
+          "rating",
+          "score",
+          "backtest",
+          "backtest_ran_at",
+          "live",
+          "bots",
+          "trades",
+          "realized_pnl"
+        ],
+        "title": "StrategyScoreOut",
         "type": "object"
       },
       "TestTradeOut": {
@@ -3864,6 +4117,28 @@
           }
         },
         "summary": "Health",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/analytics/scores": {
+      "get": {
+        "description": "Every bot and strategy scored on profit for the risk taken, best first, with what to do\nabout a bot's funds and why. Advice only: nothing here changes a bot.",
+        "operationId": "scores_analytics_scores_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScoresOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Scores",
         "tags": [
           "analytics"
         ]

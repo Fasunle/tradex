@@ -329,6 +329,44 @@ export function botHealth(over: Partial<S["BotHealthOut"]> = {}): S["BotHealthOu
   };
 }
 
+export function botScore(over: Partial<S["BotScoreOut"]> = {}): S["BotScoreOut"] {
+  return {
+    bot_id: "crypto-trend",
+    strategy: "trend_rotation",
+    asset_class: "crypto",
+    score: { total: 82, risk_return: "36.0", drawdown: "16.0", trade_quality: "12.0", reliability: "18.0" },
+    advice: "raise",
+    reason: "+6.0% over 40 days and 31 closed trades, in line with its backtest.",
+    allocation: "100",
+    suggested_allocation: "150.00",
+    days: 40,
+    trades: 31,
+    realized_pnl: "6.5",
+    total_return: "0.060000",
+    max_drawdown: "0.030000",
+    ...over,
+  };
+}
+
+export function strategyScore(over: Partial<S["StrategyScoreOut"]> = {}): S["StrategyScoreOut"] {
+  return {
+    strategy: "trend_rotation",
+    rating: "good",
+    score: 75,
+    backtest: { total: 75, risk_return: "32.0", drawdown: "10.0", trade_quality: "14.0", reliability: "19.0" },
+    backtest_ran_at: "2026-12-05T10:00:00Z",
+    live: null,
+    bots: 1,
+    trades: 4,
+    realized_pnl: "6.5",
+    ...over,
+  };
+}
+
+export function scores(over: Partial<S["ScoresOut"]> = {}): S["ScoresOut"] {
+  return { bots: [botScore()], strategies: [strategyScore()], ...over };
+}
+
 export function health(over: Partial<S["PortfolioHealthOut"]> = {}): S["PortfolioHealthOut"] {
   return {
     as_of: "2026-12-06T12:00:00Z",

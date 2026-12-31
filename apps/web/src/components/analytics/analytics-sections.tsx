@@ -1,7 +1,7 @@
 import { Failed, Section } from "@/components/layout/section";
 import { LiveRefresh } from "@/components/live/live-provider";
 import { GoalProgress } from "@/components/portfolio/goal-progress";
-import { type AnalyticsFilters, loadBots, loadHealth, loadHistory, loadMetrics } from "@/lib/server-api";
+import { type AnalyticsFilters, loadBots, loadHealth, loadHistory, loadMetrics, loadScores } from "@/lib/server-api";
 
 import { HealthTable, LimitsCards } from "./health";
 import {
@@ -15,6 +15,7 @@ import {
   RollingSharpe,
   TradeQualityGrid,
 } from "./metrics";
+import { BotRanking, StrategyRanking } from "./scores";
 
 interface Loaders {
   health?: typeof loadHealth;
@@ -41,6 +42,22 @@ export async function HealthSection({ health = loadHealth, history = loadHistory
       )}
       <Section title="Goal progress">
         {hist.ok ? <GoalProgress progress={hist.data.goal_progress} /> : <Failed what="goal progress" detail={hist.detail} />}
+      </Section>
+    </div>
+  );
+}
+
+/** Async server component: bots and strategies ranked by profit for the risk taken (spec 017). */
+export async function ScoresSection({ scores = loadScores }: { scores?: typeof loadScores }) {
+  const s = await scores();
+  if (!s.ok) return <Failed what="scores" detail={s.detail} />;
+  return (
+    <div className="flex flex-col gap-8">
+      <Section title="Bot scores">
+        <BotRanking bots={s.data.bots} />
+      </Section>
+      <Section title="Strategy ratings">
+        <StrategyRanking strategies={s.data.strategies} />
       </Section>
     </div>
   );

@@ -67,6 +67,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scores
+         * @description Every bot and strategy scored on profit for the risk taken, best first, with what to do
+         *     about a bot's funds and why. Advice only: nothing here changes a bot.
+         */
+        get: operations["scores_analytics_scores_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit": {
         parameters: {
             query?: never;
@@ -1402,6 +1423,40 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /**
+         * BotScoreOut
+         * @description A bot's score and what to do with its funds. Advice only: nothing applies it.
+         */
+        BotScoreOut: {
+            /**
+             * Advice
+             * @enum {string}
+             */
+            advice: "raise" | "keep" | "reduce" | "close" | "too_early";
+            /** Allocation */
+            allocation: string;
+            /** Asset Class */
+            asset_class: string;
+            /** Bot Id */
+            bot_id: string;
+            /** Days */
+            days: number;
+            /** Max Drawdown */
+            max_drawdown: string | null;
+            /** Realized Pnl */
+            realized_pnl: string;
+            /** Reason */
+            reason: string;
+            score: components["schemas"]["ScoreOut"] | null;
+            /** Strategy */
+            strategy: string;
+            /** Suggested Allocation */
+            suggested_allocation: string | null;
+            /** Total Return */
+            total_return: string | null;
+            /** Trades */
+            trades: number;
+        };
         /** BreakersOut */
         BreakersOut: {
             /** Entries Enabled */
@@ -2178,6 +2233,22 @@ export interface components {
             /** Volatility */
             volatility: string | null;
         };
+        /**
+         * ScoreOut
+         * @description 0-100 (spec 017) and the points behind it.
+         */
+        ScoreOut: {
+            /** Drawdown */
+            drawdown: string;
+            /** Reliability */
+            reliability: string;
+            /** Risk Return */
+            risk_return: string;
+            /** Total */
+            total: number;
+            /** Trade Quality */
+            trade_quality: string;
+        };
         /** ScorecardOut */
         ScorecardOut: {
             /** As Of */
@@ -2192,6 +2263,13 @@ export interface components {
             rows: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ScoresOut */
+        ScoresOut: {
+            /** Bots */
+            bots: components["schemas"]["BotScoreOut"][];
+            /** Strategies */
+            strategies: components["schemas"]["StrategyScoreOut"][];
         };
         /** SliceOut */
         SliceOut: {
@@ -2215,6 +2293,31 @@ export interface components {
             label: string;
             /** Start */
             start: string;
+        };
+        /**
+         * StrategyScoreOut
+         * @description A strategy rated by the lower of its backtest and live scores.
+         */
+        StrategyScoreOut: {
+            backtest: components["schemas"]["ScoreOut"] | null;
+            /** Backtest Ran At */
+            backtest_ran_at: string | null;
+            /** Bots */
+            bots: number;
+            live: components["schemas"]["ScoreOut"] | null;
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "good" | "fair" | "poor" | "unrated";
+            /** Realized Pnl */
+            realized_pnl: string;
+            /** Score */
+            score: number | null;
+            /** Strategy */
+            strategy: string;
+            /** Trades */
+            trades: number;
         };
         /**
          * TestTradeOut
@@ -2408,6 +2511,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioHealthOut"];
+                };
+            };
+        };
+    };
+    scores_analytics_scores_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoresOut"];
                 };
             };
         };

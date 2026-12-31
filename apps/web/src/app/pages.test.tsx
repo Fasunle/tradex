@@ -20,6 +20,7 @@ vi.mock("@/components/research/research-sections", () => ({
 vi.mock("@/components/analytics/analytics-sections", () => ({
   HealthSection: () => <p>health</p>,
   MetricsFromSearch: () => <p>metrics</p>,
+  ScoresSection: () => <p>scores</p>,
 }));
 vi.mock("@/components/backtests/backtest-sections", () => ({
   BacktestsOverview: () => <p>backtests</p>,
@@ -71,6 +72,7 @@ describe("pages frame their sections", () => {
     render(<AnalyticsPage searchParams={Promise.resolve({})} />);
     expect(screen.getByText("health")).toBeInTheDocument();
     expect(screen.getByText("metrics")).toBeInTheDocument();
+    expect(screen.getByText("scores")).toBeInTheDocument();
     render(<BacktestsPage />);
     expect(screen.getByText("backtests")).toBeInTheDocument();
     await act(async () => render(<BacktestPage params={Promise.resolve({ strategy: "trend%5Frotation" })} />));

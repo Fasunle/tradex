@@ -5,6 +5,7 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added
+- Bot and strategy scores (spec 017): `GET /analytics/scores` and the analytics, bots and bot pages. 0 to 100 for profit relative to risk, after fees, with a suggestion per bot (can take more, keep, reduce, close) and a rating per strategy from its walk-forward and all bots that used it, deleted ones included. Advice only: nothing moves funds or closes a bot.
 - "Run now" and "Test trade" on the bot page (spec 016, money path). Run now does the bot's normal market check at once and says per instrument why it did or didn't trade. A test trade puts about $20 of paper money through the real path (proposal, approval, buy, stop loss, sell) and stays out of the bot's results; the engine refuses it in live mode.
 - Loss limits per bot (spec 015 stage 0, money path): stop-loss, risk per trade, daily loss and maximum loss from the peak, set in percent on the bot page within hard ceilings. The engine closes a bot's positions when it reaches one. Backtests and walk-forwards apply them by default, so new results differ from old ones. Migration 0010.
 - Monorepo foundation (spec 001): uv workspace, `tradex-core` (settings with the live-trading double guard, JSON logging with secret redaction, clock, exact `Money`/`Quantity` types with round-toward-less-risk helpers, audit hash chain), `tradex-db` (foundation tables, append-only capital ledger, first migration), `tradex-api` (FastAPI `/health`, `/ready`, security headers).

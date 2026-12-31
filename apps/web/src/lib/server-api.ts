@@ -101,6 +101,13 @@ export type Backtest = Schemas["BacktestOut"];
 
 export const loadHealth = (api?: TradexClient) => load((c) => c.GET("/analytics/health"), api);
 
+export type Scores = Schemas["ScoresOut"];
+export type Score = Schemas["ScoreOut"];
+export type BotScore = Schemas["BotScoreOut"];
+export type StrategyScore = Schemas["StrategyScoreOut"];
+
+export const loadScores = (api?: TradexClient) => load((c) => c.GET("/analytics/scores"), api);
+
 export const loadBacktests = (api?: TradexClient) => load((c) => c.GET("/backtests"), api);
 
 export const loadBacktest = (strategy: string, api?: TradexClient) =>

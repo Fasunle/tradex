@@ -1,4 +1,4 @@
-"""Analytics reads (spec 012): performance metrics (D4) and health against the backtest (D2)."""
+"""Analytics reads: performance metrics and health against the backtest (spec 012), scores (017)."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
 
-from tradex_api import analytics_report, bot_health
+from tradex_api import analytics_report, bot_health, score_report
 from tradex_api.auth.deps import Ctx, current_session
 from tradex_api.routers.common import BotIdQuery
 from tradex_api.routers.portfolio import RANGES, STATE_KEY
-from tradex_api.schemas import AnalyticsOut, PortfolioHealthOut
+from tradex_api.schemas import AnalyticsOut, PortfolioHealthOut, ScoresOut
 
 router = APIRouter(prefix="/analytics", tags=["analytics"], dependencies=[Depends(current_session)])
 
@@ -43,6 +43,15 @@ def health(ctx: Ctx) -> PortfolioHealthOut:
     """🟢 as backtested · 🟡 drifting · 🔴 broken · ⚪ not enough data, per bot and per market,
     with a suggested action; plus drawdown and today's P&L against your limits. Suggestions only."""
     return bot_health.health(ctx.db, ctx.snapshots, ctx.snapshots.get(STATE_KEY))
+
+
+@router.get("/scores", response_model=ScoresOut)
+def scores(ctx: Ctx) -> ScoresOut:
+    """Every bot and strategy scored on profit for the risk taken, best first, with what to do
+    about a bot's funds and why. Advice only: nothing here changes a bot."""
+    return score_report.build(
+        ctx.db, ctx.snapshots, ctx.snapshots.get(STATE_KEY), ctx.clock.now().date()
+    )
 
 
 __all__ = ["router"]

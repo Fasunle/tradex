@@ -337,6 +337,53 @@ class BotHealthOut(BaseModel):
     backtest_ran_at: datetime | None
 
 
+class ScoreOut(BaseModel):
+    """0-100 (spec 017) and the points behind it."""
+
+    total: int
+    risk_return: Decimal  # of 40: profit for the risk taken
+    drawdown: Decimal  # of 20: a small largest fall
+    trade_quality: Decimal  # of 20: money won per 1 lost
+    reliability: Decimal  # of 20: the chance that the profit isn't luck
+
+
+class BotScoreOut(BaseModel):
+    """A bot's score and what to do with its funds. Advice only: nothing applies it."""
+
+    bot_id: str
+    strategy: str
+    asset_class: str
+    score: ScoreOut | None  # None: not enough days or trades yet
+    advice: Literal["raise", "keep", "reduce", "close", "too_early"]
+    reason: str
+    allocation: Decimal
+    suggested_allocation: Decimal | None
+    days: int
+    trades: int
+    realized_pnl: Decimal  # after fees
+    total_return: Decimal | None  # compounded daily returns, open positions included
+    max_drawdown: Decimal | None
+
+
+class StrategyScoreOut(BaseModel):
+    """A strategy rated by the lower of its backtest and live scores."""
+
+    strategy: str
+    rating: Literal["good", "fair", "poor", "unrated"]
+    score: int | None
+    backtest: ScoreOut | None
+    backtest_ran_at: datetime | None
+    live: ScoreOut | None
+    bots: int  # bots that ever used it, deleted ones included
+    trades: int
+    realized_pnl: Decimal
+
+
+class ScoresOut(BaseModel):
+    bots: list[BotScoreOut]  # best first; without a score last
+    strategies: list[StrategyScoreOut]
+
+
 class MarketHealthOut(BaseModel):
     asset_class: str
     status: Literal["green", "yellow", "red", "unknown"]  # the worst known status of its bots
