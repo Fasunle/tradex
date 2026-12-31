@@ -22,6 +22,12 @@ SPECS = {
     COIN: InstrumentSpec(COIN, "USD", Decimal("0.01"), Decimal("0.0001"), None),
 }
 
+# Alpaca's real steps for BTC (spec 020): where a mistake of 0.0000001 BTC shows.
+FINE_SPECS = {
+    STOCK: SPECS[STOCK],
+    COIN: InstrumentSpec(COIN, "USD", Decimal("0.01"), Decimal("0.000000001"), None),
+}
+
 
 @dataclass
 class RecordingEvents:
@@ -132,12 +138,26 @@ class Rig:
         )
 
 
-def make_rig(cash: Decimal = Decimal(100_000)) -> Rig:
+def make_rig(
+    cash: Decimal = Decimal(100_000),
+    *,
+    specs: Mapping[InstrumentRef, InstrumentSpec] = SPECS,
+    coin_fee_rate: Decimal = Decimal(0),
+    coin_fees_enabled: bool = True,
+) -> Rig:
     """An OMS on a simulated broker holding ``cash``, with recording doubles around it."""
     clock, gate, store, events = StepClock(), FakeGate(), InMemoryOrderStore(), RecordingEvents()
-    broker = SimulatedBroker(clock=clock, cash=cash)
+    broker = SimulatedBroker(clock=clock, cash=cash, coin_fee_rate=coin_fee_rate)
     slept: list[float] = []
     oms = OrderManager(
-        broker, gate, store, clock, events, specs=SPECS, sleep=slept.append, attempts=3
+        broker,
+        gate,
+        store,
+        clock,
+        events,
+        specs=specs,
+        sleep=slept.append,
+        attempts=3,
+        coin_fees_enabled=coin_fees_enabled,
     )
     return Rig(broker, gate, store, events, clock, oms, slept)

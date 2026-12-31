@@ -78,12 +78,15 @@ class Fill:
     client_order_id: str
     quantity: Decimal
     price: Decimal
-    fee: Decimal
+    fee: Decimal  # in cash
     at: datetime
+    fee_quantity: Decimal = Decimal(0)  # taken in the coin; booked after the fill (spec 020)
 
     def __post_init__(self) -> None:
         if self.quantity <= 0 or self.price <= 0 or self.fee < 0:
             raise ValueError("fill quantity and price must be > 0 and fee >= 0")
+        if not 0 <= self.fee_quantity < self.quantity:
+            raise ValueError("a fee in the coin must be >= 0 and less than the fill")
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +97,9 @@ class Order:
     updated_at: datetime
     filled_quantity: Decimal = Decimal(0)
     notional_filled: Decimal = Decimal(0)
-    fees: Decimal = Decimal(0)
+    fees: Decimal = Decimal(0)  # in cash
+    fee_quantity: Decimal = Decimal(0)  # taken in the coin (spec 020)
+    fee_settled: bool = False  # that fee is known; it can be 0 for a very small buy
     broker_order_id: str | None = None
     fill_ids: frozenset[str] = field(default_factory=frozenset)
     detail: str = ""
@@ -106,6 +111,11 @@ class Order:
     @property
     def remaining(self) -> Decimal:
         return self.request.quantity - self.filled_quantity
+
+    @property
+    def held_quantity(self) -> Decimal:
+        """What the fills really added to (or took from) the account."""
+        return self.filled_quantity - self.fee_quantity
 
     @property
     def average_price(self) -> Decimal | None:

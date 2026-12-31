@@ -36,6 +36,7 @@ def fill(fid: str, side: str, price: str, day: int, coid: str | None = None) -> 
         price=D(price),
         fee=D(0),
         at=datetime(d.year, d.month, d.day, 12, tzinfo=UTC),
+        fee_quantity=D(0),
     )
 
 

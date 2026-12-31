@@ -1670,6 +1670,8 @@ export interface components {
             client_order_id: string;
             /** Fee */
             fee: string;
+            /** Fee Quantity */
+            fee_quantity: string;
             /** Fill Id */
             fill_id: string;
             /** Price */
@@ -2110,6 +2112,8 @@ export interface components {
             created_at: string;
             /** Detail */
             detail: string;
+            /** Fee Quantity */
+            fee_quantity: string;
             /** Fees */
             fees: string;
             /** Filled Quantity */

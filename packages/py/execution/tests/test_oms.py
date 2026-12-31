@@ -357,3 +357,18 @@ def test_an_exit_is_refused_until_the_cancelled_stops_fills_are_known(
     order = rig.oms.submit(rig.exit("10", limit="90"))
     assert order.status is OrderStatus.REJECTED
     assert order.detail == "not sent: waiting for the fills of a cancelled sell order"
+
+
+def test_an_exit_never_sells_what_another_bot_holds(rig: Rig) -> None:
+    rig.oms.submit(rig.entry("10", bot="b2"))
+    rig.broker.set_price("AAPL", D(100))
+    rig.oms.sync()
+    refused = rig.oms.submit(rig.exit("10"))  # b1 holds nothing
+    assert (refused.status, refused.detail) == (
+        OrderStatus.REJECTED,
+        "not sent: nothing left to sell",
+    )
+    rig.oms.submit(rig.entry("3", key="r2"))
+    rig.broker.set_price("AAPL", D(100))
+    rig.oms.sync()
+    assert rig.oms.submit(rig.exit("10", key="x2")).request.quantity == D(3)

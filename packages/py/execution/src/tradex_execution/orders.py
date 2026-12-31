@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
 from decimal import Decimal
 
 from tradex_core.market import AssetClass, InstrumentRef, InstrumentSpec
@@ -16,6 +17,9 @@ from tradex_execution.model import OrderRequest, OrderRole, OrderType, Side
 from tradex_risk.model import Decision
 
 PRICE_BANDS = {AssetClass.EQUITY: Decimal("0.005"), AssetClass.CRYPTO: Decimal("0.01")}
+# Alpaca is known to refuse crypto orders under $10, but doesn't document it. So this never stops a
+# first try: it only decides what to do once such an order has been refused.
+SMALL_ORDER = Decimal(10)
 MAX_ID_LEN = 48  # Alpaca allows 128; short IDs keep logs readable
 BRACKET_SUFFIX = "-sl"
 
@@ -42,6 +46,24 @@ def protective_stop_id(entry_client_order_id: str, filled: Decimal) -> str:
 
 def band(ref: InstrumentRef, override: Decimal | None = None) -> Decimal:
     return override if override is not None else PRICE_BANDS[ref.asset_class]
+
+
+def tradable(
+    quantity: Decimal, ref: InstrumentRef, specs: Mapping[InstrumentRef, InstrumentSpec]
+) -> bool:
+    """False for nothing, and for a remainder too small for the venue to trade. Without trading
+    rules any quantity counts, so it's never forgotten."""
+    spec = specs.get(ref)
+    return (quantity if spec is None else spec.sellable(quantity)) > 0
+
+
+def is_small(request: OrderRequest) -> bool:
+    """A sell of a coin so small that the venue may refuse it for its size alone."""
+    return (
+        request.side is Side.SELL
+        and request.ref.asset_class is AssetClass.CRYPTO
+        and request.quantity * request.limit_price < SMALL_ORDER
+    )
 
 
 def build_entry(

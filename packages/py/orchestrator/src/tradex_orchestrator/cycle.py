@@ -141,7 +141,9 @@ class TradingCycle:
         ctx = self._view.context(bot.bot_id, now)
         signals = bot.strategy.generate(ctx)
         portfolio = self._view.portfolio()
-        held = {h.ref: h.quantity for h in portfolio.holdings if h.bot_id == bot.bot_id}
+        held = {
+            h.ref: h.quantity for h in portfolio.holdings if h.bot_id == bot.bot_id and h.tradable
+        }
         result = CycleResult(
             bot.bot_id,
             now,

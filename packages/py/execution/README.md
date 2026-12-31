@@ -13,6 +13,7 @@ Orders, the OMS, broker adapters and reconciliation (spec 008). **Money path:** 
 | `supervisor` | `BotSupervisor`: bots run concurrently; one that raises is halted alone; resume needs a written reason |
 | `positions` | What each bot holds (quantity, cost, stop, working sells) and its P&L, from our own orders |
 | `loss_guard` | `LossGuard` (spec 015): each bot's daily and maximum loss, positions below their stop, lapsed stops |
+| `fees` | Fees taken in the coin (spec 020): `match_fees` accepts a difference with the account only if it is the published fee on those fills, rounded the way a venue can round; `after_fee` is the least a buy can leave |
 | `ratelimit` | `TokenBucket` per venue |
 | `simulated` | `SimulatedBroker`: deterministic fills from a price feed, partial fills, brackets, injectable failures and lost responses |
 | `alpaca` | `AlpacaBroker`: Alpaca Trading API v2, **paper by default**; a live URL is refused unless `live=True` |
@@ -27,7 +28,9 @@ Orders, the OMS, broker adapters and reconciliation (spec 008). **Money path:** 
 
 ## Known limits
 - Partial fills: the reservation is resolved once, when the order finishes. While it fills, exposure is counted at the full reserved size (conservative).
-- Alpaca crypto fees may be charged in the coin; reconciliation tolerates one lot step.
+- Coin fees assume Alpaca's lowest volume tier (0.25% taker, 0.15% maker). In a lower-fee tier (over $100,000 in 30 days) the fee doesn't match, so entries halt until the tier is added to `fees.py`. A second buy of a coin is refused while the first one's fee isn't booked; `coin_fee_unsettled` says so if that lasts.
+- A crypto sell under $10 that the broker refused isn't repeated for an hour. What's left still counts as a position, so it takes one of the bot's places.
+- The dollar fee on crypto sells is not booked yet: P&L is too high by about 0.25% of each sale, and once the unbooked fees pass $1 reconciliation records them as a withdrawal. See spec 021 (draft).
 - `AlpacaBroker.key_permissions` assumes Trading API keys can't withdraw (Alpaca has no withdrawal endpoint for them). Confirm in the first paper session.
 - Fills are polled (account activities). Streaming comes later.
 

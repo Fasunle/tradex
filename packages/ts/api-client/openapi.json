@@ -1667,6 +1667,10 @@
             "title": "Fee",
             "type": "string"
           },
+          "fee_quantity": {
+            "title": "Fee Quantity",
+            "type": "string"
+          },
           "fill_id": {
             "title": "Fill Id",
             "type": "string"
@@ -1697,6 +1701,7 @@
           "quantity",
           "price",
           "fee",
+          "fee_quantity",
           "at"
         ],
         "title": "FillOut",
@@ -2879,6 +2884,10 @@
             "title": "Detail",
             "type": "string"
           },
+          "fee_quantity": {
+            "title": "Fee Quantity",
+            "type": "string"
+          },
           "fees": {
             "title": "Fees",
             "type": "string"
@@ -2956,6 +2965,7 @@
           "filled_quantity",
           "notional_filled",
           "fees",
+          "fee_quantity",
           "detail",
           "created_at",
           "updated_at"

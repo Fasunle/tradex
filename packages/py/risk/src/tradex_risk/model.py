@@ -86,6 +86,7 @@ class Holding:
     quantity: Decimal
     market_value: Decimal
     cluster: str | None = None
+    tradable: bool = True  # False: too small to sell. Still exposure, but not a position.
 
     @property
     def cluster_key(self) -> str:

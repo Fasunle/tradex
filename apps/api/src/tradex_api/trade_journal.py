@@ -132,7 +132,11 @@ def load(db: Engine, bot: str | None = None) -> tuple[list[JournalTradeOut], lis
     def wanted(bot_id: str) -> bool:
         return bot_id != TEST_BOT and (bot is None or bot_id == bot)
 
-    trades = [_trade(t, links) for t in closed_trades(fills) if wanted(t.bot_id)]
+    trades = [
+        _trade(t, links)
+        for t in closed_trades(fills, queries.trading_rules(db))
+        if wanted(t.bot_id)
+    ]
     buys = (d for d in decisions if d.intent == "entry" and wanted(d.bot_id))
     missed = [m for d in buys if (m := _missed(d, links)) is not None]
     return trades[::-1], missed[::-1]

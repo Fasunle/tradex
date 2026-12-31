@@ -6,7 +6,7 @@ import pytest
 
 from tradex_core.market import InstrumentRef
 from tradex_core.settings import TradingMode
-from tradex_execution.model import OrderRole, OrderStatus
+from tradex_execution.model import Order, OrderRequest, OrderRole, OrderStatus, OrderType, Side
 from tradex_orchestrator.approvals import ProposalStatus
 from tradex_orchestrator.autonomy import Autonomy
 from tradex_orchestrator.cycle import BotRun
@@ -189,6 +189,29 @@ def test_rejections_and_duplicate_entries_are_reported() -> None:
     assert held.cycle.run(held.bot(Autonomy.L2, flat)).rejected == ["AAPL: no trading rules"]
 
 
+def test_a_remainder_too_small_to_sell_does_not_count_as_held() -> None:
+    """Else the bot could neither buy the coin again nor sell what's left (spec 020)."""
+    w = PaperWorld()
+    w.reports.reports["BTC/USD"] = report("BTC/USD", ReportVerdict.AVOID)
+    request = OrderRequest(
+        "old",
+        "b1",
+        COIN,
+        Side.BUY,
+        OrderRole.ENTRY,
+        OrderType.LIMIT,
+        D("0.00007"),
+        D(50_000),
+        attach_stop=D(45_000),
+        reservation_id="r",
+    )
+    now = w.clock.now()
+    w.store.put(Order(request, OrderStatus.FILLED, now, now, filled_quantity=D("0.00007")))
+    assert w.cycle.run(w.bot(Autonomy.L2)).rejected == []  # no exit is tried
+    w.reports.reports["BTC/USD"] = report("BTC/USD")
+    assert len(w.cycle.run(w.bot(Autonomy.L2, signal(COIN, stop="48000"))).sent) == 1
+
+
 def test_too_small_entry_releases_its_reservation() -> None:
     w = PaperWorld()
     w.cycle._specs = {
@@ -238,6 +261,7 @@ def test_the_oms_duplicate_guard_is_the_last_line_of_defence() -> None:
         prices=w.prices,
         trading_capital=D(100_000),
         marks=EquityMarks(D(100_000), D(100_000), D(100_000)),
+        specs=w.specs,
     )
     out = w.cycle.run(w.bot(Autonomy.L2, signal()))
     assert out.sent == []

@@ -68,7 +68,7 @@ def build(db: Engine, state: dict[str, Any], f: Filters) -> AnalyticsOut:
     fills = queries.all_fills(db)
     trades: list[ClosedTrade] = [
         t
-        for t in closed_trades(fills)
+        for t in closed_trades(fills, queries.trading_rules(db))
         if t.bot_id in wanted and (f.since is None or t.closed_at.date() >= f.since)
     ]
     limits = _limits(db)

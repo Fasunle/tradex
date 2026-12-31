@@ -64,7 +64,8 @@ class OrderOut(BaseModel):
     status: str
     filled_quantity: Decimal
     notional_filled: Decimal
-    fees: Decimal
+    fees: Decimal  # in cash
+    fee_quantity: Decimal  # taken in the coin (spec 020)
     detail: str
     created_at: datetime
     updated_at: datetime
@@ -78,7 +79,8 @@ class FillOut(BaseModel):
     side: str
     quantity: Decimal
     price: Decimal
-    fee: Decimal
+    fee: Decimal  # in cash
+    fee_quantity: Decimal  # taken in the coin (spec 020)
     at: datetime
 
 

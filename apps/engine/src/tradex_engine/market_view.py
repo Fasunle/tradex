@@ -156,4 +156,5 @@ class StoreMarketView:
             prices=prices,
             trading_capital=self._capital(),
             marks=self._equity.marks(self._clock.now(), equity),
+            specs=self._specs,
         )

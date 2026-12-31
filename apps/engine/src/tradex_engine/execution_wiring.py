@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -38,7 +38,7 @@ def build_broker(
     settings: Settings,
     data: DataSettings,
     *,
-    symbols: tuple[str, ...] = (),
+    symbols: Iterable[str],
     transport: httpx.BaseTransport | None = None,
 ) -> Broker:
     if settings.is_live and not live_execution_allowed(settings):

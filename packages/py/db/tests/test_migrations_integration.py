@@ -145,3 +145,48 @@ def test_bot_marks_roundtrip_on_postgres(cfg: Config) -> None:
         Decimal("-2.5"),
     )
     engine.dispose()
+
+
+def test_coin_fees_on_a_database_that_already_has_trades(cfg: Config) -> None:
+    """Migration 0012 (spec 020): old rows get no fee, positions count what was received, and
+    the database refuses an impossible fee."""
+    command.downgrade(cfg, "0011")
+    engine = create_engine(URL)
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO orders (client_order_id, bot_id, symbol, venue, asset_class, side,"
+                " role, order_type, quantity, limit_price, status, filled_quantity,"
+                " notional_filled, fees, detail, created_at, updated_at) VALUES ('fee-o', 'fee-b',"
+                " 'BTC/USD', 'alpaca', 'crypto', 'buy', 'entry', 'limit', 0.000391988, 51023.54,"
+                " 'filled', 0.000391988, 20.0006, 0, '', now(), now())"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO fills (fill_id, client_order_id, quantity, price, fee, at)"
+                " VALUES ('fee-f', 'fee-o', 0.000391988, 51023.54, 0, now())"
+            )
+        )
+    command.upgrade(cfg, "head")
+    position = text("SELECT quantity FROM positions WHERE bot_id = 'fee-b'")
+    with engine.begin() as c:
+        assert c.execute(text("SELECT fee_quantity, fee_settled FROM orders")).all() == [(0, False)]
+        assert c.execute(position).scalar_one() == Decimal("0.000391988")
+        c.execute(text("UPDATE fills SET fee_quantity = 0.00000098"))
+        c.execute(text("UPDATE orders SET fee_quantity = 0.00000098, fee_settled = true"))
+        assert c.execute(position).scalar_one() == Decimal("0.000391008")
+    for stmt in (
+        "UPDATE orders SET fee_quantity = -0.0000000001",
+        "UPDATE orders SET fee_quantity = 0.0003919881",
+        "UPDATE orders SET fee_settled = false",
+        "UPDATE fills SET fee_quantity = -0.0000000001",
+        "UPDATE fills SET fee_quantity = quantity",
+    ):
+        with pytest.raises(DBAPIError, match="coin_fee"), engine.begin() as c:
+            c.execute(text(stmt))
+    command.downgrade(cfg, "0011")
+    with engine.connect() as c:
+        assert c.execute(position).scalar_one() == Decimal("0.000391988")
+    command.upgrade(cfg, "head")
+    engine.dispose()

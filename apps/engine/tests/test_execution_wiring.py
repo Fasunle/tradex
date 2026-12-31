@@ -43,7 +43,7 @@ def test_paper_is_the_default_and_ignores_a_live_url() -> None:
         seen.append(str(request.url))
         return httpx.Response(200, json={"cash": "1", "equity": "1", "status": "ACTIVE"})
 
-    broker = build_broker(Settings(), KEYS, transport=httpx.MockTransport(handler))
+    broker = build_broker(Settings(), KEYS, symbols=[], transport=httpx.MockTransport(handler))
     assert isinstance(broker, AlpacaBroker)
     broker.account()
     assert seen[0].startswith(PAPER_URL)
@@ -52,14 +52,16 @@ def test_paper_is_the_default_and_ignores_a_live_url() -> None:
 
 def test_live_needs_all_three_switches() -> None:
     with pytest.raises(ExecutionConfigError, match="EXECUTION_LIVE_ENABLED"):
-        build_broker(live(False), KEYS)
+        build_broker(live(False), KEYS, symbols=[])
     assert live_execution_allowed(live(True))
-    assert isinstance(build_broker(live(True), KEYS), AlpacaBroker)
+    assert isinstance(build_broker(live(True), KEYS, symbols=[]), AlpacaBroker)
 
 
 def test_missing_keys() -> None:
     with pytest.raises(ExecutionConfigError, match="ALPACA_API_KEY_ID"):
-        build_broker(Settings(), DataSettings(alpaca_api_key_id=None, alpaca_api_secret_key=None))
+        build_broker(
+            Settings(), DataSettings(alpaca_api_key_id=None, alpaca_api_secret_key=None), symbols=[]
+        )
 
 
 def test_empty_key_lines_count_as_missing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -68,7 +70,7 @@ def test_empty_key_lines_count_as_missing(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setenv("TRADEX_ALPACA_API_KEY_ID", "")
     monkeypatch.setenv("TRADEX_ALPACA_API_SECRET_KEY", "")
     with pytest.raises(ExecutionConfigError, match="ALPACA_API_KEY_ID"):
-        build_broker(Settings(), DataSettings(_env_file=None))
+        build_broker(Settings(), DataSettings(_env_file=None), symbols=[])
 
 
 def test_broker_check_outcomes() -> None:

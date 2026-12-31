@@ -228,6 +228,11 @@ describe("bot tables", () => {
     expect(screen.getByText("0.5405")).toBeInTheDocument();
   });
 
+  it("show a fee taken in the coin to its last unit", () => {
+    render(<FillsTable fills={[fill({ fee: "0", fee_quantity: "0.0000009800" })]} />);
+    expect(screen.getByText("0.00000098 BTC")).toBeInTheDocument();
+  });
+
   it("say when there's nothing yet", () => {
     render(
       <>

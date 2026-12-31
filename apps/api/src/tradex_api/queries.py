@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Engine, Select, case, func, select
+from sqlalchemy import Engine, Select, case, exists, func, select
 from sqlalchemy.orm import Session
 
 from tradex_api.bot_view import with_context
@@ -35,7 +35,7 @@ from tradex_api.schemas import (
     TransferOut,
 )
 from tradex_api.trades import realizations
-from tradex_core.market import Timeframe
+from tradex_core.market import InstrumentRef, InstrumentSpec, Timeframe
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.commands import MAX_AGE, Command, CommandStatus
 from tradex_db.models import (
@@ -44,6 +44,7 @@ from tradex_db.models import (
     CapitalLedgerEntry,
     ExternalTransferRow,
     FillRow,
+    Instrument,
     LedgerBucket,
     LedgerEntryType,
     OrderRow,
@@ -100,7 +101,7 @@ def _stop_distance(last: Decimal | None, stop: Decimal | None) -> Decimal | None
 
 def positions_in_context(db: Engine, state: dict[str, Any]) -> list[PositionOut]:
     """Positions from the engine's state, with time in trade and research (spec 012)."""
-    return with_context(db, positions(state), all_fills(db))
+    return with_context(db, positions(state), all_fills(db), trading_rules(db))
 
 
 def realized_pnl(db: Engine) -> Decimal:
@@ -164,6 +165,7 @@ def _order(r: OrderRow) -> OrderOut:
         filled_quantity=r.filled_quantity,
         notional_filled=r.notional_filled,
         fees=r.fees,
+        fee_quantity=r.fee_quantity,
         detail=r.detail,
         created_at=r.created_at,
         updated_at=r.updated_at,
@@ -203,10 +205,31 @@ def _fill_rows(db: Engine, bot_id: str | None, limit: int | None) -> list[FillOu
                 quantity=f.quantity,
                 price=f.price,
                 fee=f.fee,
+                fee_quantity=f.fee_quantity,
                 at=f.at,
             )
             for f, o in session.execute(query)
         ]
+
+
+def trading_rules(db: Engine) -> dict[str, InstrumentSpec]:
+    """The venue's rules for everything we have orders for, by symbol. Unknown ones are left out."""
+    query = select(Instrument).where(
+        exists().where(OrderRow.symbol == Instrument.symbol, OrderRow.venue == Instrument.venue)
+    )
+    with Session(db) as session:
+        return {
+            r.symbol: InstrumentSpec(
+                InstrumentRef(r.symbol, r.venue, r.asset_class),
+                r.quote_currency,
+                r.tick_size,
+                r.lot_step,
+                r.min_notional,
+                r.min_qty,
+            )
+            for r in session.scalars(query)
+            if r.tick_size is not None and r.lot_step is not None
+        }
 
 
 def fills(db: Engine, *, bot_id: str | None = None, limit: int = 100) -> list[FillOut]:
@@ -510,7 +533,7 @@ def bot_analytics(fill_list: Sequence[FillOut]) -> list[BotAnalyticsOut]:
     stats: dict[str, _BotStats] = defaultdict(_BotStats)
     realized: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for f in fill_list:
-        stats[f.bot_id].fees += f.fee
+        stats[f.bot_id].fees += f.fee + f.fee_quantity * f.price
     for r in realizations(fill_list):
         f, s = r.fill, stats[r.fill.bot_id]
         s.trades[f.client_order_id] = s.trades.get(f.client_order_id, ZERO) + r.pnl

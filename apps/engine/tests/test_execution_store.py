@@ -1,10 +1,11 @@
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, NoResultFound
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -15,6 +16,7 @@ from tradex_engine.execution_store import SqlLedgerStore, SqlOrderStore, SqlTran
 from tradex_execution.model import Fill, OrderStatus
 from tradex_execution.oms import OrderManager
 from tradex_execution.simulated import SimulatedBroker
+from tradex_execution.state import apply_fill
 from tradex_execution.testing import (
     COIN,
     SPECS,
@@ -137,3 +139,46 @@ def test_transfer_log(db: Engine) -> None:
     log.record("alpaca", D(-50), "USD", T0, "reconciliation")
     log.record("kraken", D(5), "USD", T0, "x")
     assert log.all("alpaca") == [(D(-50), "USD", T0)]
+
+
+def _bought(db: Engine) -> tuple[SqlOrderStore, str]:
+    """0.000391988 BTC in two fills, no fee booked yet."""
+    rig, store = _rig(db), SqlOrderStore(db)
+    req = rig.entry("0.000391988", "51023.54", ref=COIN, stop="50001.51")
+    rig.oms.submit(req)
+    order = store.get(req.client_order_id)
+    assert order is not None
+    for n, quantity in (("f1", "0.0003"), ("f2", "0.000091988")):
+        fill = Fill(n, req.client_order_id, D(quantity), D("51023.54"), D(0), T0)
+        order = apply_fill(order, fill)
+        store.put(order)
+        store.add_fill(fill)
+    return store, req.client_order_id
+
+
+def test_a_coin_fee_is_stored_exactly_on_the_order_and_its_fills(db: Engine) -> None:
+    store, cid = _bought(db)
+    order = store.get(cid)
+    assert order is not None
+    assert [f.fee_quantity for f in store.fills_of(cid)] == [D(0), D(0)]
+    assert store.fills_of("other") == []
+    shares = {"f1": D("0.00000075"), "f2": D("0.00000023")}
+    store.book_fee(replace(order, fee_quantity=D("0.00000098"), fee_settled=True), shares)
+    booked = store.get(cid)
+    assert booked is not None
+    assert booked.held_quantity == D("0.000391008")
+    assert (order.fee_settled, booked.fee_settled) == (False, True)
+    assert {f.fill_id: f.fee_quantity for f in store.fills_of(cid)} == shares
+
+
+def test_a_coin_fee_is_booked_completely_or_not_at_all(db: Engine) -> None:
+    store, cid = _bought(db)
+    order = store.get(cid)
+    assert order is not None
+    with pytest.raises(NoResultFound):
+        store.book_fee(
+            replace(order, fee_quantity=D("0.00000098"), fee_settled=True),
+            {"f1": D("0.00000075"), "missing": D("0.00000023")},
+        )
+    assert store.get(cid) == order
+    assert [f.fee_quantity for f in store.fills_of(cid)] == [D(0), D(0)]

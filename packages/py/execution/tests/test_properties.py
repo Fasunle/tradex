@@ -15,7 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from tradex_core.market import InstrumentRef
@@ -153,6 +153,15 @@ class Harness:
 
 @settings(max_examples=150, deadline=None)
 @given(st.lists(event, max_size=30))
+@example(  # b1 sold b2's coin while b2's stop was working
+    [
+        ("entry", "b2", COIN),
+        ("price", "BTC/USD", 90),
+        ("sync",),
+        ("exit", "BTC/USD"),
+        ("price", "BTC/USD", 95),
+    ]
+)
 def test_random_event_sequences_keep_the_books_sound(events: list[tuple[Any, ...]]) -> None:
     h = Harness()
     for ev in events:

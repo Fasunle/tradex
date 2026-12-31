@@ -351,6 +351,7 @@ def build_runtime(
         sink,
         specs=specs,
         limiter=limiter or TokenBucket(ORDERS_PER_MINUTE),
+        coin_fees_enabled=settings.books_coin_fees,
     )
     view = StoreMarketView(
         bars,
@@ -473,15 +474,16 @@ def risk_profile(goals: Mapping[str, object] | None, level: RiskLevel | None) ->
 def positions(
     orders: Sequence[Order], price: Callable[[InstrumentRef], tuple[Decimal, datetime] | None]
 ) -> list[dict[str, object]]:
-    """Open positions per bot and instrument: quantity, average cost, last price, unrealized
-    P&L and the working stop, from our own orders."""
+    """Open positions per bot and instrument: quantity, average cost (a fee taken in the coin
+    makes the rest cost more, like the API's analytics), last price,
+    unrealized P&L and the working stop, from our own orders."""
     bought: dict[tuple[str, InstrumentRef], tuple[Decimal, Decimal]] = {}
     stops: dict[tuple[str, InstrumentRef], Decimal] = {}
     for order in orders:
         key = (order.request.bot_id, order.request.ref)
         if order.request.side is Side.BUY and order.filled_quantity:
             qty, notional = bought.get(key, (Decimal(0), Decimal(0)))
-            bought[key] = (qty + order.filled_quantity, notional + order.notional_filled)
+            bought[key] = (qty + order.held_quantity, notional + order.notional_filled)
         if order.request.role is OrderRole.STOP and order.is_open:
             stops[key] = order.request.stop_price or order.request.limit_price
         if order.request.attach_stop is not None and key not in stops:

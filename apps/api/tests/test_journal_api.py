@@ -10,7 +10,8 @@ import pytest
 from sqlalchemy.orm import Session
 
 from tradex_api.testing import T0, Rig
-from tradex_db.models import FillRow, OrderRow, ProposalRow, TradeDecisionRow
+from tradex_core.market import AssetClass
+from tradex_db.models import FillRow, Instrument, OrderRow, ProposalRow, TradeDecisionRow
 from tradex_db.paper_test import TEST_BOT
 
 D = Decimal
@@ -237,3 +238,29 @@ def test_the_export_has_a_labelled_row_per_trade_and_missed_buy(signed_in: Rig) 
         "refused: not sent: halted",
     )
     assert (old["result"], old["fact_rsi_2"], old["param_entry_rsi"]) == ("lost", "", "")
+
+
+def test_a_rest_too_small_to_sell_does_not_join_two_trades(signed_in: Rig) -> None:
+    """The trading rules come from the stored instruments (spec 020)."""
+    first, bought, sold, sale = trade(1, "110")
+    sale.quantity = D("0.99995")
+    add(signed_in, first, bought, sold, sale, *trade(2, "120"))
+    assert [t["hold_hours"] for t in journal(signed_in)["trades"]] == ["1.50", "0.50"]
+    rule = Instrument(
+        symbol="BTC/USD",
+        venue="alpaca",
+        asset_class=AssetClass.CRYPTO,
+        quote_currency="USD",
+        tick_size=D("0.01"),
+        lot_step=D("0.0001"),
+    )
+    elsewhere = Instrument(
+        symbol="BTC/USD",
+        venue="kraken",
+        asset_class=AssetClass.CRYPTO,
+        quote_currency="USD",
+        tick_size=D("0.01"),
+        lot_step=D("0.00000001"),
+    )
+    add(signed_in, rule, elsewhere)
+    assert [t["hold_hours"] for t in journal(signed_in)["trades"]] == ["0.50", "0.50"]

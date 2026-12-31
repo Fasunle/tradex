@@ -25,8 +25,13 @@ from typing import Protocol
 from tradex_core.clock import Clock
 from tradex_core.market import InstrumentRef, InstrumentSpec
 from tradex_execution.model import Order, OrderRequest, OrderRole, OrderStatus
-from tradex_execution.oms import EventSink
-from tradex_execution.orders import OrderBuildError, build_exit, build_replacement_stop
+from tradex_execution.oms import REFUSED_SMALL, EventSink
+from tradex_execution.orders import (
+    OrderBuildError,
+    build_exit,
+    build_replacement_stop,
+    tradable,
+)
 from tradex_execution.positions import OpenPosition, PriceOf, bot_pnl, open_positions
 from tradex_risk.bots import Bot
 from tradex_risk.limits import LossLimits
@@ -52,7 +57,11 @@ class LossGate(Protocol):
 class Orders(Protocol):
     def orders(self) -> list[Order]: ...
 
+    def received(self, order: Order) -> Decimal: ...
+
     def submit(self, request: OrderRequest) -> Order: ...
+
+    def refused_lately(self, request: OrderRequest) -> bool: ...
 
     def cancel(self, client_order_id: str) -> bool: ...
 
@@ -158,7 +167,9 @@ class LossGuard:
         )
 
     def _positions(self, bot_id: str) -> list[OpenPosition]:
-        return [p for p in open_positions(self._oms.orders()) if p.bot_id == bot_id]
+        orders = self._oms.orders()
+        held = open_positions(orders, received=self._oms.received, specs=self._specs)
+        return [p for p in held if p.bot_id == bot_id]
 
     def _stand_down(self, bot_id: str, reason: str, price: PriceOf, now: datetime) -> None:
         self._reject(bot_id, reason)
@@ -182,21 +193,12 @@ class LossGuard:
             return
         key = (pos.bot_id, pos.ref)
         stop = pos.stop or pos.average_price * (1 - limits.stop_loss)
-        bare = pos.uncovered > 0 and not pos.entering
+        bare = tradable(pos.uncovered, pos.ref, self._specs) and not pos.entering
         # With no stop working there's nothing to wait for.
         if self._twice(self._breached, key, last < stop) or (bare and last < stop):
-            self._events.emit(
-                "stop_breached",
-                {
-                    "bot_id": pos.bot_id,
-                    "symbol": pos.ref.symbol,
-                    "stop": str(stop),
-                    "price": str(last),
-                    "quantity": str(pos.quantity),
-                },
-            )
             self._cancel_entries(pos.bot_id, pos.ref)
-            self._close(pos, last, now)
+            breach = {"stop": str(stop), "price": str(last), "quantity": str(pos.quantity)}
+            self._close(pos, last, now, breach)
         elif self._twice(self._bare, key, bare and last >= stop):
             self._protect(pos, stop, now)
 
@@ -205,12 +207,19 @@ class LossGuard:
         counts[key] = counts.get(key, 0) + 1 if seen else 0
         return counts[key] >= CHECKS
 
-    def _close(self, pos: OpenPosition, last: Decimal | None, now: datetime) -> None:
+    def _close(
+        self,
+        pos: OpenPosition,
+        last: Decimal | None,
+        now: datetime,
+        breach: Mapping[str, str] | None = None,  # the stop that didn't do its job
+    ) -> None:
         exits = [o for o in pos.sells if o.request.role is OrderRole.EXIT]
         if last is None:
             self._failed(pos, "no price")
             return
-        if exits and pos.uncovered == 0 and all(last >= o.request.limit_price for o in exits):
+        covered = not tradable(pos.uncovered, pos.ref, self._specs)
+        if exits and covered and all(last >= o.request.limit_price for o in exits):
             return  # it can still fill at this price: don't lose its place
         spec = self._specs.get(pos.ref)
         try:
@@ -227,6 +236,12 @@ class LossGuard:
         except OrderBuildError as exc:
             self._failed(pos, str(exc))
             return
+        if self._oms.refused_lately(request):
+            self._failed(pos, REFUSED_SMALL)
+            return
+        if breach is not None:
+            payload = {"bot_id": pos.bot_id, "symbol": pos.ref.symbol, **breach}
+            self._events.emit("stop_breached", payload)
         order = self._oms.submit(request)
         if order.status is OrderStatus.REJECTED:
             self._failed(pos, order.detail)
@@ -250,7 +265,7 @@ class LossGuard:
                 spec=spec,
                 quantity=pos.uncovered,
                 stop=stop,
-                key=f"{lapsed}|{now:%Y%m%d}",
+                key=f"{lapsed}|{now:%Y%m%d}|{pos.uncovered}",  # another quantity may be accepted
             )
         except OrderBuildError as exc:
             self._failed(pos, str(exc))

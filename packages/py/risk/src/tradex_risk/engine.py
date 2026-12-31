@@ -53,6 +53,7 @@ class Exposure:
     by_bot: Mapping[str, Decimal] = field(default_factory=_empty)
     positions_by_bot: Mapping[str, int] = field(default_factory=_empty)  # distinct refs per bot
     open_positions: int = 0  # distinct refs across all bots
+    position_refs: frozenset[InstrumentRef] = frozenset()
     reserved_cash: Decimal = _ZERO
     reserved_refs: frozenset[InstrumentRef] = frozenset()
     reserved_orders: int = 0
@@ -66,6 +67,7 @@ def exposure_of(
     holdings: Iterable[Holding], reservations: Collection[Reservation] = ()
 ) -> Exposure:
     """Everything committed: open positions plus orders reserved but not yet filled."""
+    holdings = tuple(holdings)
     legs = [(h.bot_id, h.ref, h.cluster_key, h.market_value) for h in holdings]
     legs += [(r.bot_id, r.ref, r.cluster, r.notional) for r in reservations]
     by_ref: dict[InstrumentRef, Decimal] = {}
@@ -77,7 +79,9 @@ def exposure_of(
         _add(by_cluster, cluster, value)
         _add(by_bot, bot_id, value)
         _add(by_class, ref.asset_class, value)
-    pairs = {(bot_id, ref) for bot_id, ref, _, _ in legs}
+    pairs = {(h.bot_id, h.ref) for h in holdings if h.tradable}
+    pairs |= {(r.bot_id, r.ref) for r in reservations}
+    refs = frozenset(ref for _, ref in pairs)
     return Exposure(
         total=sum((value for *_, value in legs), _ZERO),
         by_ref=by_ref,
@@ -85,7 +89,8 @@ def exposure_of(
         by_asset_class=by_class,
         by_bot=by_bot,
         positions_by_bot=Counter(bot_id for bot_id, _ in pairs),
-        open_positions=len({ref for _, ref in pairs}),
+        open_positions=len(refs),
+        position_refs=refs,
         reserved_cash=sum((r.notional for r in reservations), _ZERO),
         reserved_refs=frozenset(r.ref for r in reservations),
         reserved_orders=len(reservations),
@@ -253,7 +258,7 @@ class RiskEngine:
             return max(_ZERO, notional) / price
 
         held_ref = exp.by_ref.get(p.ref, _ZERO)
-        adding = held_ref > 0
+        adding = held_ref > 0 and p.ref in exp.position_refs
         bot_positions = exp.positions_by_bot.get(bot.id, 0)
         room_positions = adding or (
             exp.open_positions < prof.max_open_positions and bot_positions < bot.max_positions

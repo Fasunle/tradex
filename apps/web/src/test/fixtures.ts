@@ -173,6 +173,7 @@ export function order(over: Partial<S["OrderOut"]> = {}): S["OrderOut"] {
     filled_quantity: "0.02",
     notional_filled: "1000",
     fees: "1.5",
+    fee_quantity: "0",
     detail: "",
     created_at: "2026-12-06T09:00:00Z",
     updated_at: "2026-12-06T09:00:05Z",
@@ -190,6 +191,7 @@ export function fill(over: Partial<S["FillOut"]> = {}): S["FillOut"] {
     quantity: "0.02",
     price: "50000",
     fee: "1.5",
+    fee_quantity: "0",
     at: "2026-12-06T09:00:05Z",
     ...over,
   };

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from tradex_core.money import to_decimal
+from tradex_core.money import round_down_to_step, to_decimal
 
 _SYMBOL_MAX = 32
 _VENUE_MAX = 32
@@ -91,6 +91,11 @@ class InstrumentSpec:
                 if value <= 0:
                     raise ValueError(f"{name} must be positive")
                 object.__setattr__(self, name, value)
+
+    def sellable(self, quantity: Decimal) -> Decimal:
+        """What an order can sell of ``quantity``: whole lots, or 0 if the venue refuses so few."""
+        lots = round_down_to_step(quantity, self.lot_step)
+        return Decimal(0) if lots <= 0 or lots < (self.min_qty or 0) else lots
 
 
 @dataclass(frozen=True, slots=True)

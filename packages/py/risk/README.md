@@ -18,7 +18,7 @@ src/tradex_risk/
 ## How a proposal is decided
 1. **Exits** are approved for up to the quantity the bot holds, whatever the breakers, flag or data say: they only reduce risk.
 2. **Entries** must pass every check (each is logged with pass/fail and detail): entries enabled (live flag), bot known/active/market, asset class allowed, venue rules known, data fresh, price within the fat-finger band, stop below entry after tick rounding, not excluded, min price, daily order count, no duplicate open order or reservation, free cash, breakers, volatility and liquidity known.
-3. Size = the **minimum** of: risk per trade (`risk capital × risk% / (entry − stop)`), volatility target (`vol_target / √max_positions` per position), single position %, crypto %, cluster %, gross %, **capital cap** (exposure + reservations ≤ trading capital), bot allocation, open-position limits, liquidity (≤ 1% of 20-day dollar volume), free cash.
+3. Size = the **minimum** of: risk per trade (`risk capital × risk% / (entry − stop)`), volatility target (`vol_target / √max_positions` per position), single position %, crypto %, cluster %, gross %, **capital cap** (exposure + reservations ≤ trading capital), bot allocation, open-position limits, liquidity (≤ 1% of 20-day dollar volume), free cash. A remainder too small to sell (`Holding.tradable` is false) counts as exposure, but takes no position (spec 020).
 4. × conviction (quant strength × LLM factor × regime multiplier, each ≤ 1) × drawdown-cut multiplier, then rounded **down** to the lot step. Below the venue minimum quantity/notional → rejected.
 
 Risk capital = min(trading-bucket equity, trading capital): the vault is never risked.

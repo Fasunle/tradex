@@ -94,6 +94,7 @@ def _fill(side: str, price: str, fid: str = "f") -> FillOut:
         price=D(price),
         fee=D(0),
         at=T0,
+        fee_quantity=D(0),
     )
 
 

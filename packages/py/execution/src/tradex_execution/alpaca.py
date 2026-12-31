@@ -4,6 +4,7 @@
 - Stocks: limit entry with an attached stop-loss (``order_class=oto``). Alpaca names the stop leg
   itself, so the adapter reports it under our alias (``<entry id>-sl``) and maps its fills back.
 - Crypto: no brackets on Alpaca, so the OMS places the protective stop-limit after the fill.
+- Crypto buys pay their fee in the coin, which the fills don't show: see ``fees`` (spec 020).
 - Fills come from account activities (``FILL``), resolved to client ids by order lookups.
 - Errors: timeouts, 429 and 5xx -> ``BrokerUnavailableError`` (outcome unknown); 4xx on submit
   -> ``OrderRejectedError``; 404 on a lookup -> ``None``.
@@ -21,6 +22,7 @@ import httpx
 
 from tradex_core.market import AssetClass
 from tradex_execution.broker import BrokerError, BrokerUnavailableError, OrderRejectedError
+from tradex_execution.fees import ALPACA_CRYPTO_FEES, CoinFees
 from tradex_execution.model import (
     BrokerAccount,
     BrokerOrder,
@@ -78,7 +80,7 @@ class AlpacaBroker:
         key_id: str,
         secret: str,
         *,
-        symbols: Iterable[str] = (),
+        symbols: Iterable[str],
         base_url: str = PAPER_URL,
         live: bool = False,
         transport: httpx.BaseTransport | None = None,
@@ -92,7 +94,8 @@ class AlpacaBroker:
             transport=transport,
             timeout=timeout,
         )
-        # Positions come back as "BTCUSD"; orders use "BTC/USD".
+        # Positions come back as "BTCUSD"; orders use "BTC/USD". Required: without the list no
+        # coin is ever recognised.
         self._symbols = {s.replace("/", ""): s for s in symbols}
         self._aliases: dict[str, str] = {}  # broker order id -> our client id (incl. legs)
 
@@ -112,12 +115,23 @@ class AlpacaBroker:
     def _json(response: httpx.Response) -> Any:
         if response.is_error:
             raise BrokerError(f"HTTP {response.status_code}: {response.text[:200]}")
-        return response.json()
+        return AlpacaBroker._body(response)
+
+    @staticmethod
+    def _body(response: httpx.Response) -> Any:
+        try:
+            return response.json()
+        except ValueError as exc:  # an answer we can't read is no answer
+            path = response.request.url.path
+            raise BrokerUnavailableError(f"{path}: the reply isn't JSON") from exc
 
     # ------------------------------------------------------------------ Broker
 
     def supports_brackets(self, asset_class: AssetClass) -> bool:
         return asset_class is AssetClass.EQUITY
+
+    def coin_fees(self, asset_class: AssetClass) -> CoinFees | None:
+        return ALPACA_CRYPTO_FEES if asset_class is AssetClass.CRYPTO else None
 
     def submit(self, request: OrderRequest) -> BrokerOrder:
         # Stops we place ourselves stay until cancelled; a day stop would lapse at the close.
@@ -142,7 +156,7 @@ class AlpacaBroker:
         response = self._call("POST", "/v2/orders", json=body)
         if response.is_error:
             raise OrderRejectedError(f"HTTP {response.status_code}: {response.text[:200]}")
-        return self._view(response.json())
+        return self._view(self._body(response))
 
     def cancel(self, client_order_id: str) -> None:
         if client_order_id.endswith(BRACKET_SUFFIX):  # our alias: cancel the parent's stop leg
@@ -195,7 +209,7 @@ class AlpacaBroker:
                         cid,
                         _dec(row["qty"]),
                         _dec(row["price"]),
-                        Decimal(0),  # stock trades are commission-free; crypto fees: see README
+                        Decimal(0),  # stocks: no commission; crypto buys: ``coin_fees``
                         datetime.fromisoformat(row["transaction_time"]),
                     )
                 )

@@ -117,6 +117,7 @@ class SimView:
             prices=self.world.prices,
             trading_capital=start,
             marks=EquityMarks(start, start, start),
+            specs=self.world.specs,
         )
 
 

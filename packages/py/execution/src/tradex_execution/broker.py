@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Protocol
 
 from tradex_core.market import AssetClass
+from tradex_execution.fees import CoinFees
 from tradex_execution.model import BrokerAccount, BrokerOrder, Fill, KeyPermissions, OrderRequest
 
 
@@ -27,6 +28,10 @@ class Broker(Protocol):
     venue: str
 
     def supports_brackets(self, asset_class: AssetClass) -> bool: ...
+
+    def coin_fees(self, asset_class: AssetClass) -> CoinFees | None:
+        """The fees taken from the coins you buy; None if this venue takes them in cash."""
+        ...
 
     def submit(self, request: OrderRequest) -> BrokerOrder: ...
 

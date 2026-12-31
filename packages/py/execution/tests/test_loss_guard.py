@@ -1,7 +1,7 @@
 """``LossGuard`` (spec 015): a bot that hits a limit is flattened and blocked; a position is never
 left below its stop or without one."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -9,11 +9,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from tradex_core.market import InstrumentRef
+from tradex_core.market import InstrumentRef, InstrumentSpec
 from tradex_execution.loss_guard import UNKNOWN, InMemoryLossStore, LossGuard
-from tradex_execution.model import Order, OrderRole, OrderStatus
+from tradex_execution.model import Order, OrderRole, OrderStatus, OrderType
 from tradex_execution.positions import bot_pnl, open_positions
-from tradex_execution.testing import COIN, SPECS, STOCK, Rig, make_rig
+from tradex_execution.testing import COIN, FINE_SPECS, SPECS, STOCK, Rig, make_rig
 from tradex_risk.bots import Bot
 from tradex_risk.limits import LossLimits
 
@@ -421,3 +421,108 @@ def test_an_exit_counts_only_its_own_bots_shares(g: Guarded) -> None:
     g.rig.oms.submit(g.rig.entry(qty="7", stop="90", key="r2", bot="b2"))
     g.tick("100")
     assert g.rig.oms.submit(g.rig.exit("17")).request.quantity == 10
+
+
+# ------------------------------------------------------------------ remainders (spec 020)
+
+
+def dusty(quantity: str) -> Guarded:
+    """A bot holding ``quantity`` BTC with no stop, on a venue that trades from 0.00002 BTC."""
+    spec = InstrumentSpec(COIN, "USD", D("0.01"), D("0.000000001"), None, D("0.00002"))
+    rig = make_rig(specs={COIN: spec})
+    guarded = Guarded(rig, specs={COIN: spec})
+    rig.broker.reject_stops = True
+    rig.oms.submit(rig.entry(quantity, "100", ref=COIN))
+    rig.broker.set_price("BTC/USD", D(100))
+    rig.oms.sync()
+    return guarded
+
+
+def test_a_remainder_too_small_to_trade_sends_no_orders() -> None:
+    g = dusty("0.000019999")
+    calls = g.rig.broker.submit_calls
+    for price in ("100", "100", "100", "50", "50", "50"):  # no stop, then below it
+        g.prices[COIN] = D(price)
+        g.guard.check([g.bot()])
+    assert g.rig.broker.submit_calls == calls  # each refusal would count as a broker error
+    assert "loss_guard_failed" not in g.rig.events.kinds()
+
+
+def test_the_smallest_tradable_position_is_still_protected() -> None:
+    g = dusty("0.00002")
+    g.rig.broker.reject_stops = False
+    g.guard.check([g.bot()])
+    g.guard.check([g.bot()])
+    (stop,) = [o for o in g.rig.oms.orders() if o.is_open]
+    assert (stop.request.role, stop.request.quantity) == (OrderRole.STOP, D("0.00002"))
+
+
+def test_a_refused_stop_is_retried_at_once_for_another_quantity() -> None:
+    g = dusty("0.0001")
+    g.guard.check([g.bot()])
+    g.guard.check([g.bot()])  # refused, and not repeated for the same quantity today
+    calls = g.rig.broker.submit_calls
+    g.guard.check([g.bot()])
+    assert g.rig.broker.submit_calls == calls
+    g.rig.broker.reject_stops = False
+    (entry,) = [o for o in g.rig.oms.orders() if o.request.role is OrderRole.ENTRY]
+    g.rig.store.put(replace(entry, fee_quantity=D("0.00000025")))
+    g.guard.check([g.bot()])
+    (stop,) = [o for o in g.rig.oms.orders() if o.is_open]
+    assert stop.request.quantity == D("0.00009975")
+
+
+# ------------------------------------------------------------------ a fee that isn't booked yet
+
+
+def unbooked() -> Guarded:
+    """1 BTC bought at 100 with a stop at 95; the account doesn't show it yet."""
+    rig = make_rig(specs=FINE_SPECS, coin_fee_rate=D("0.0025"))
+    rig.broker.hidden_position = True
+    g = Guarded(rig, specs=dict(FINE_SPECS))
+    g.buy(ref=COIN, qty="1", stop="95")
+    return g
+
+
+def test_a_replacement_stop_asks_only_for_what_was_surely_received() -> None:
+    g = unbooked()
+    (stop,) = g.open(OrderRole.STOP)
+    g.rig.broker.expire(stop.client_order_id)
+    g.tick("100")
+    g.tick("100")
+    (again,) = g.open(OrderRole.STOP)
+    assert again.request.quantity == D("0.9975")
+    assert again.status is OrderStatus.ACCEPTED
+
+
+def test_no_second_stop_is_placed_for_a_fee_that_is_not_booked() -> None:
+    g = unbooked()
+    for _ in range(4):
+        g.tick("100")
+    assert [o.request.quantity for o in g.open(OrderRole.STOP)] == [D("0.9975")]
+
+
+def test_a_resting_loss_exit_keeps_its_place_while_the_fee_is_not_booked() -> None:
+    g = unbooked()
+    g.tick("94", trade=False)
+    for _ in range(5):
+        g.tick("94", trade=False)
+    exits = [o for o in g.rig.oms.orders() if o.request.role is OrderRole.EXIT]
+    assert [(o.request.quantity, o.is_open) for o in exits] == [(D("0.9975"), True)]
+
+
+def test_a_stop_is_never_larger_than_what_no_other_order_sells() -> None:
+    g = Guarded(make_rig())
+    g.buy(qty="10", stop="90")  # its stop covers all 10
+    extra = replace(
+        g.rig.exit("5"),
+        role=OrderRole.STOP,
+        order_type=OrderType.STOP_LIMIT,
+        stop_price=D(90),
+        client_order_id="extra",
+    )
+    refused = g.rig.oms.submit(extra)
+    assert (refused.status, refused.detail) == (
+        OrderStatus.REJECTED,
+        "not sent: nothing left to sell",
+    )

@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     # Money-path feature flag (spec 008): a live broker can only be built when trading_mode is
     # live, live trading is confirmed AND this is on. Paper never needs it.
     execution_live_enabled: bool = False
+    # Money-path feature flag (spec 020): book the fees Alpaca takes in the coin. Unset: on in
+    # paper, off in live. While off no crypto is bought, because its stop would be refused.
+    coin_fees_enabled: bool | None = None
 
     database_url: SecretStr = Field(
         default=SecretStr("postgresql+psycopg://tradex:tradex@127.0.0.1:5432/tradex"),
@@ -59,6 +62,10 @@ class Settings(BaseSettings):
             # Pydantic wraps this in a ValidationError, so settings fail to load.
             raise ValueError("TRADEX_TRADING_MODE=live requires TRADEX_LIVE_TRADING_CONFIRMED=true")
         return self
+
+    @property
+    def books_coin_fees(self) -> bool:
+        return not self.is_live if self.coin_fees_enabled is None else self.coin_fees_enabled
 
     @property
     def is_live(self) -> bool:

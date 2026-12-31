@@ -59,3 +59,11 @@ def test_secrets_are_hidden_in_repr(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_get_settings_is_cached() -> None:
     assert get_settings() is get_settings()
+
+
+def test_coin_fees_are_on_in_paper_and_off_in_live_unless_you_say_so() -> None:
+    live = {"trading_mode": TradingMode.LIVE, "live_trading_confirmed": True}
+    assert Settings().books_coin_fees
+    assert not Settings(coin_fees_enabled=False).books_coin_fees
+    assert not Settings(**live).books_coin_fees  # type: ignore[arg-type]
+    assert Settings(**live, coin_fees_enabled=True).books_coin_fees  # type: ignore[arg-type]

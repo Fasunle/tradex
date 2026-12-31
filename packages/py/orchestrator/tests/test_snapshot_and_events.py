@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from tradex_core.market import InstrumentRef
 from tradex_execution.model import Order, OrderRequest, OrderRole, OrderStatus, OrderType, Side
+from tradex_execution.testing import SPECS
 from tradex_orchestrator.approvals import ProposalStatus
 from tradex_orchestrator.autonomy import Autonomy
 from tradex_orchestrator.fusion import ReportVerdict
@@ -62,16 +63,32 @@ def test_snapshot_values_positions_on_top_of_cash() -> None:
         trading_capital=D(2000),
         marks=MARKS,
         orders_today=7,
+        specs=SPECS,
     )
     assert [(h.bot_id, h.ref, h.quantity, h.market_value) for h in p.holdings] == [
         ("b1", STOCK, D(5), D(500)),
         ("b1", COIN, D(3), D(60)),
         ("b2", STOCK, D(2), D(200)),
     ]
+    assert all(h.tradable for h in p.holdings)
     assert (p.equity, p.cash, p.trading_capital) == (D(1260), D(500), D(2000))
     assert (p.peak_equity, p.day_start_equity, p.week_start_equity) == (D(1260), D(900), D(800))
     assert p.open_order_refs == frozenset({COIN})  # only entries still working
     assert p.orders_today == 7
+
+
+def test_a_remainder_too_small_to_sell_is_in_the_equity_but_not_a_position() -> None:
+    p = snapshot(
+        [order(Side.BUY, "3.00007", ref=COIN), order(Side.SELL, "3", ref=COIN)],
+        cash=D(500),
+        prices={COIN: D(10_000)},
+        trading_capital=D(2000),
+        marks=MARKS,
+        specs=SPECS,
+    )
+    (rest,) = p.holdings
+    assert (rest.quantity, rest.market_value, rest.tradable) == (D("0.00007"), D("0.7"), False)
+    assert p.equity == D("500.7")
 
 
 def test_unpriced_positions_count_as_zero_and_a_lower_equity_keeps_the_peak() -> None:
@@ -82,6 +99,7 @@ def test_unpriced_positions_count_as_zero_and_a_lower_equity_keeps_the_peak() ->
         prices={},
         trading_capital=D(2000),
         marks=MARKS,
+        specs={},
     )
     assert p.holdings[0].market_value == 0
     assert (p.equity, p.peak_equity, p.orders_today) == (D(500), D(1000), 0)

@@ -14,15 +14,16 @@ from sqlalchemy.engine import Engine
 from tradex_core.clock import FixedClock
 from tradex_core.market import AssetClass, InstrumentRef
 from tradex_core.settings import Settings, TradingMode
+from tradex_db.bar_store import SqlBarStore
 from tradex_db.commands import Command, CommandKind, CommandStatus
 from tradex_db.paper_test import SNAPSHOT_KEY, TEST_BOT
 from tradex_engine import paper_test
 from tradex_engine.orchestration_store import bot_row, update_bot
 from tradex_engine.paper_test import FINISHED, PaperTestError, Stage, pick_coin
 from tradex_engine.runtime import Runtime, build_runtime, stocks_open
-from tradex_engine.testing import BOT, BTC, TUESDAY, Feed, make_db, seed, sim_broker
+from tradex_engine.testing import BOT, BTC, SPEC, TUESDAY, Feed, make_db, seed, sim_broker
 from tradex_execution.broker import BrokerUnavailableError, OrderRejectedError
-from tradex_execution.model import BrokerOrder, OrderRequest, OrderRole, OrderStatus, Side
+from tradex_execution.model import BrokerOrder, OrderRequest, OrderRole, OrderStatus
 from tradex_execution.simulated import SimulatedBroker
 from tradex_execution.testing import RecordingEvents
 from tradex_orchestrator.approvals import ProposalStatus
@@ -36,10 +37,16 @@ class Rig:
     """An engine whose clock and market the test moves."""
 
     def __init__(
-        self, broker: SimulatedBroker | None = None, *, mode: Settings | None = None
+        self,
+        broker: SimulatedBroker | None = None,
+        *,
+        mode: Settings | None = None,
+        step: Decimal | None = None,
     ) -> None:
         self.db: Engine = make_db()
         seed(self.db, autonomy=1)
+        if step is not None:
+            SqlBarStore(self.db).ensure_instrument(BTC, replace(SPEC, lot_step=step))
         update_bot(self.db, BOT, allocation=D(1000))
         self.broker = broker or sim_broker()
         self.settings = mode or Settings()
@@ -128,15 +135,12 @@ def error(command: Command) -> str:
     return str(command.result["error"])
 
 
-class FeeInCoin(SimulatedBroker):
-    """Takes 0.25% of every buy in the coin, and refuses to sell more than is left."""
+class Loses(SimulatedBroker):
+    """The account shows none of the coins it bought."""
 
-    def _try_fill(self, order: Any, price: Decimal) -> None:
-        before = order.filled
-        super()._try_fill(order, price)
-        got = order.filled - before
-        if got and order.request.side is Side.BUY:
-            self._positions[order.request.ref.symbol] -= got * D("0.0025")
+    def positions(self) -> dict[str, Decimal]:
+        super().positions()
+        return {}
 
 
 class RefusesSells(SimulatedBroker):
@@ -284,11 +288,13 @@ def test_it_picks_a_coin_nobody_holds_or_trades() -> None:
 
     aave, eth, sol = coin("AAVE/USD"), coin("ETH/USD"), coin("SOL/USD")
     spy = InstrumentRef("SPY", "alpaca", AssetClass.EQUITY)
-    coins = [spy, aave, sol, eth, BTC]
+    coins = {r: replace(SPEC, ref=r) for r in (spy, aave, sol, eth, BTC)}  # lots of 0.0001
     assert pick_coin(coins, [], {}) == BTC
     assert pick_coin(coins, [], {"BTC/USD": D("0.1"), "ETH/USD": D(0)}) == eth
-    assert pick_coin([spy, aave], [], {}) == aave
-    assert pick_coin([spy], [], {}) is None
+    assert pick_coin(coins, [], {"BTC/USD": D("0.0001")}) == eth
+    assert pick_coin(coins, [], {"BTC/USD": D("0.00009")}) == BTC  # a rest nobody can sell
+    assert pick_coin({r: coins[r] for r in (spy, aave)}, [], {}) == aave
+    assert pick_coin({spy: coins[spy]}, [], {}) is None
     rig = Rig()
     rig.start()
     rig.approve()  # the buy is working
@@ -401,16 +407,77 @@ def test_a_refused_stop_sells_at_once_and_fails_the_test() -> None:
     assert rig.held() == 0
 
 
-def test_a_fee_taken_in_the_coin_is_found_sold_and_explained() -> None:
-    rig = Rig(FeeInCoin(clock=lambda: TUESDAY))
+def fee_broker(kind: type[SimulatedBroker] = SimulatedBroker) -> SimulatedBroker:
+    return kind(clock=lambda: TUESDAY, coin_fee_rate=D("0.0025"))
+
+
+def test_a_fee_taken_in_the_coin_no_longer_disturbs_the_test() -> None:
+    """The trade of 2026-12-31 (spec 020): the stop works, everything sells, nothing halts."""
+    rig = Rig(fee_broker(), step=D("0.000000001"))
     rig.start()
     rig.approve()
     rig.until_finished()
+    assert rig.stage == Stage.DONE, rig.state
+    assert all(s["ok"] for s in rig.state["steps"])
+    assert any("The stop loss is working" in s["text"] for s in rig.state["steps"])
+    assert rig.broker.positions() == {}
+    assert holdings(rig.rt.oms.orders()) == {}
+    rig.rt.reconcile()
+    assert not rig.rt.gate.breakers.reconciliation_halted
+    rig.wait()
+    rig.start()  # and another one can start
+
+
+def test_coins_missing_from_the_account_keep_the_test_watched() -> None:
+    rig = Rig(fee_broker(Loses), step=D("0.000000001"))
+    rig.start()
+    rig.approve()
+    rig.broker.reject_stops = True
+    rig.until_finished(30)
+    assert rig.stage == Stage.STUCK  # it used to end as failed, and nothing watched it any more
+    assert rig.rt.tests.bot is not None
+    held = rig.held()
+    assert held > 0
+    assert f"Our records show {held.normalize():f} BTC/USD, but the account shows 0" in rig.last
+
+
+def test_a_position_abandoned_before_the_fix_is_repaired_after_a_restart() -> None:
+    rig = Rig(fee_broker(), step=D("0.000000001"))
+    rig.start()
+    rig.approve()
+    rig.broker.hidden_position = True
+    rig.broker.reject_stops = True
+    for _ in range(3):
+        rig.tick()
+    assert rig.held() > 0
+    state = {**rig.state, "stage": "failed", "sells": 0}
+    rig.rt.snapshots.put(SNAPSHOT_KEY, state, rig.now)
+    rig.broker.hidden_position = False
+    rig.broker.reject_stops = False
+    rig.boot()
+    assert rig.stage == Stage.STUCK
+    assert rig.rt.tests.bot is not None
+    assert "still holds" in rig.last
+    assert holdings(rig.rt.oms.orders())[(TEST_BOT, BTC)] == rig.broker.positions()["BTC/USD"]
+    rig.rt.check_losses()  # the second check without a stop: the loss guard places one
+    (stop,) = [o for o in rig.rt.oms.orders() if o.is_open]
+    assert stop.request.role is OrderRole.STOP
+    assert stop.request.quantity == rig.broker.positions()["BTC/USD"]
+    rig.start()  # "Trying to sell again"
+    rig.until_finished()
+    assert rig.broker.positions() == {}
+    assert rig.held() == 0
+
+
+def test_a_finished_failed_test_stays_failed_after_a_restart() -> None:
+    rig = Rig()
+    rig.start()
+    (item,) = rig.rt.queue.pending()
+    rig.run(CommandKind.REJECT_PROPOSAL, proposal_id=item.id)
+    rig.tick()
     assert rig.stage == Stage.FAILED
-    assert any("stop loss was refused" in s["text"] for s in rig.state["steps"])
-    assert "Alpaca probably kept it as its fee" in rig.last
-    assert rig.broker.positions()["BTC/USD"] < D("0.0001")  # sold all it can sell
-    assert "earlier test" in error(rig.run(CommandKind.TEST_TRADE, bot_id=BOT))
+    rig.boot()
+    assert rig.stage == Stage.FAILED
 
 
 def test_a_sell_that_keeps_failing_gets_stuck_and_can_be_retried() -> None:
@@ -454,7 +521,7 @@ def test_a_stop_that_never_shows_up_is_given_up_after_two_minutes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rig = Rig()
-    monkeypatch.setattr(rig.rt.oms, "_protect", lambda: None)
+    monkeypatch.setattr(rig.rt.oms, "_protect", lambda _selling: None)
     rig.start()
     rig.approve()
     rig.tick()
@@ -506,7 +573,7 @@ def test_an_approved_buy_that_never_went_out_ends_it() -> None:
 
 def test_a_position_closed_before_its_stop_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     rig = Rig()
-    monkeypatch.setattr(rig.rt.oms, "_protect", lambda: None)
+    monkeypatch.setattr(rig.rt.oms, "_protect", lambda _selling: None)
     rig.start()
     rig.approve()
     rig.tick()
@@ -551,7 +618,7 @@ def test_a_missing_price_counts_as_a_failed_try(monkeypatch: pytest.MonkeyPatch)
 
 def test_it_isnt_finished_while_an_order_is_still_open(monkeypatch: pytest.MonkeyPatch) -> None:
     rig = Rig()
-    monkeypatch.setattr(rig.rt.oms, "_protect", lambda: None)
+    monkeypatch.setattr(rig.rt.oms, "_protect", lambda _selling: None)
     rig.start()
     rig.approve()
     rig.tick()

@@ -3,6 +3,7 @@ approval queue, risk gate, OMS and capital book, on SQLite with the simulated br
 
 import asyncio
 import itertools
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any, cast
 
@@ -26,6 +27,7 @@ from tradex_execution.broker import Broker
 from tradex_execution.model import OrderRole, OrderStatus
 from tradex_execution.simulated import SimulatedBroker
 from tradex_execution.testing import RecordingEvents
+from tradex_orchestrator.snapshot import holdings
 from tradex_quant.strategies import REGISTRY
 from tradex_risk.limits import PRESETS, RiskLevel
 
@@ -279,6 +281,16 @@ def test_flatten_reports_what_it_could_not_exit(db: Engine, broker: SimulatedBro
     result = ok(run(rt, CommandKind.FLATTEN_BOT, bot_id=BOT))
     assert result["exits"] == []
     assert result["problems"] == ["crypto-trend BTC/USD: no trading rules"]
+
+
+def test_flatten_leaves_a_remainder_too_small_to_sell(rt: Runtime, broker: SimulatedBroker) -> None:
+    fill_entry(rt, broker)
+    ((_, ref), held), *_ = holdings(rt.oms.orders()).items()
+    rt.specs = {**rt.specs, ref: replace(rt.specs[ref], min_qty=held * 2)}
+    rows = len(rt.oms.orders())
+    result = ok(run(rt, CommandKind.HALT, reason="leaving for the weekend"))
+    assert (result["exits"], result["problems"]) == ([], [])
+    assert len(rt.oms.orders()) == rows
 
 
 def test_halt_flattens_everything_and_rearm_needs_reauth(

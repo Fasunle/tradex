@@ -8,12 +8,17 @@
   repeats). While an entry is partly filled, the filled part counts in holdings *and* in the
   reservation: exposure is over-counted, never under-counted.
 - **Protective stops:** bracket legs on venues that support them; otherwise a stop-limit placed
-  by the OMS as soon as the entry stops filling. A filled entry without a stop is reported
-  (``unprotected``) on every sync until it has one.
+  by the OMS as soon as the entry stops filling. A holding without a working stop or exit is
+  reported (``unprotected``) on every sync until it has one.
+- **Fees in the coin** (spec 020): a crypto buy leaves less than it filled. The fee is booked once
+  the account shows it; until then stops and exits assume the highest fee, so they never ask for
+  more than the account has, and no other buy of the coin is sent, so each fee is one buy's.
 - **One sell at a time:** an exit first cancels the bot's other sells of the instrument (its
   resting stop, an older exit) and sells only what's left. Otherwise the broker refuses it, or the
   stop could later sell shares the bot no longer holds. If that can't be confirmed, the exit isn't
   sent and whatever protects the position stays.
+- **Small sells of a coin:** if the broker refuses one, the same or less isn't sent again for an
+  hour, and it doesn't count toward the error breaker: it says nothing about the connection.
 - **Fail closed:** an order whose outcome stays unknown is kept as ``submitted`` and re-checked
   on every sync; it's only given up (reservation released) once the broker says it doesn't exist.
 """
@@ -22,7 +27,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -30,12 +35,13 @@ from typing import Any, Protocol
 
 from tradex_core.clock import Clock
 from tradex_core.market import InstrumentRef, InstrumentSpec
+from tradex_core.money import round_down_to_step
 from tradex_execution.broker import (
     Broker,
     BrokerError,
-    BrokerUnavailableError,
     OrderRejectedError,
 )
+from tradex_execution.fees import after_fee, match_fees
 from tradex_execution.model import (
     TERMINAL,
     BrokerOrder,
@@ -51,13 +57,18 @@ from tradex_execution.orders import (
     BRACKET_SUFFIX,
     bracket_leg_id,
     build_protective_stop,
+    is_small,
     protective_stop_id,
 )
+from tradex_execution.positions import OpenPosition, open_positions
 from tradex_execution.ratelimit import RateLimitedError, TokenBucket
 from tradex_execution.state import IllegalTransitionError, OverfillError, apply_fill, is_stale
 from tradex_execution.state import transition as _transition
 
 UNKNOWN_GRACE = timedelta(minutes=2)
+REFUSED = "broker rejected"
+RETRY_SMALL = timedelta(hours=1)  # how often a small sell the broker refused is tried again
+REFUSED_SMALL = "the broker refused to sell so little in the last hour"
 FILL_LOOKBACK = timedelta(minutes=5)  # re-read recent fills each sync; duplicates are ignored
 
 
@@ -73,6 +84,12 @@ class OrderStore(Protocol):
     def add_fill(self, fill: Fill) -> None:
         """Keep the individual fill (the order row only holds aggregates). Called after ``put``
         of the order it belongs to; a fill id seen before must be ignored."""
+        ...
+
+    def fills_of(self, client_order_id: str) -> list[Fill]: ...
+
+    def book_fee(self, order: Order, shares: Mapping[str, Decimal]) -> None:
+        """Store ``order`` and the coin fee of each of its fills, all or nothing."""
         ...
 
 
@@ -116,6 +133,14 @@ class InMemoryOrderStore:
     def add_fill(self, fill: Fill) -> None:
         self.fills.setdefault(fill.fill_id, fill)
 
+    def fills_of(self, client_order_id: str) -> list[Fill]:
+        return [f for f in self.fills.values() if f.client_order_id == client_order_id]
+
+    def book_fee(self, order: Order, shares: Mapping[str, Decimal]) -> None:
+        booked = {f: replace(self.fills[f], fee_quantity=fee) for f, fee in shares.items()}
+        self.fills.update(booked)
+        self.put(order)
+
 
 class OrderManager:
     def __init__(
@@ -132,6 +157,7 @@ class OrderManager:
         backoff_seconds: float = 1.0,
         max_wait_seconds: float = 30.0,
         sleep: Callable[[float], None] = time.sleep,
+        coin_fees_enabled: bool = True,
     ) -> None:
         if attempts < 1:
             raise ValueError("attempts must be >= 1")
@@ -146,8 +172,10 @@ class OrderManager:
         self._backoff = backoff_seconds
         self._max_wait = max_wait_seconds
         self._sleep = sleep
+        self._coin_fees_enabled = coin_fees_enabled
         self._lock = threading.RLock()
         self._fills_since: datetime | None = None
+        self._told: set[str] = set()  # buys reported because their fee can't be settled
 
     # ------------------------------------------------------------------ submit
 
@@ -161,8 +189,15 @@ class OrderManager:
                     self._gate.release(request.reservation_id)
                 raise DuplicateOrderError(f"{request.bot_id} already has an entry on {request.ref}")
             problem = None
-            if request.role is OrderRole.EXIT:
-                request, problem = self._free_shares(request)
+            if request.role is OrderRole.ENTRY:
+                problem = self._coin_fee_problem(request.ref)
+            else:
+                if self.refused_lately(request):  # keep the stop that may be working
+                    problem = REFUSED_SMALL
+                elif request.role is OrderRole.EXIT:
+                    request, problem = self._free_shares(request)
+                if problem is None:
+                    request, problem = self._only_free(request)
             now = self._clock.now()
             order = Order(request, OrderStatus.NEW, now, now)
             self._store.put(order)
@@ -203,7 +238,7 @@ class OrderManager:
         for attempt in range(self._attempts):  # brokers cancel asynchronously
             if attempt:
                 self._sleep(self._backoff * 2 ** (attempt - 1))
-            self.sync()
+            self._sync(selling=(request.bot_id, request.ref))
             if not self._working_sells(request):
                 break
         else:
@@ -227,7 +262,7 @@ class OrderManager:
     def _held(self, bot_id: str, ref: InstrumentRef) -> Decimal:
         return sum(
             (
-                o.filled_quantity if o.request.side is Side.BUY else -o.filled_quantity
+                o.held_quantity if o.request.side is Side.BUY else -o.held_quantity
                 for o in self._store.orders()
                 if o.request.bot_id == bot_id and o.request.ref == ref
             ),
@@ -250,9 +285,10 @@ class OrderManager:
             try:
                 ack = self._broker.submit(order.request)
             except OrderRejectedError as exc:
-                self._gate.record_error()
-                return self._finish(order, OrderStatus.REJECTED, f"broker rejected: {exc}")
-            except BrokerUnavailableError:
+                if not is_small(order.request):
+                    self._gate.record_error()
+                return self._finish(order, OrderStatus.REJECTED, f"{REFUSED}: {exc}")
+            except BrokerError:  # no answer, or one we can't read: it may have been placed
                 self._gate.record_error()
                 must_query = True
                 continue
@@ -304,6 +340,11 @@ class OrderManager:
 
         Call on a timer and after restarts. Returns the orders that changed.
         """
+        return self._sync()
+
+    def _sync(self, selling: tuple[str, InstrumentRef] | None = None) -> list[Order]:
+        """``selling``: the position an exit is being prepared for; it gets no new stop, which
+        would be in the exit's way."""
         with self._lock:
             now = self._clock.now()
             changed: dict[str, Order] = {}
@@ -344,7 +385,13 @@ class OrderManager:
                     self._on_terminal(target, updated)
                     changed[updated.client_order_id] = updated
             self._fills_since = now
-            self._protect()
+            try:
+                self.settle_fees()
+            except Exception as exc:  # whatever went wrong, the stops below must be placed
+                self._gate.record_error()
+                detail = f"{type(exc).__name__}: {exc}"[:300]
+                self._events.emit("coin_fee_failed", {"detail": detail})
+            self._protect(selling)
             return list(changed.values())
 
     def _refresh(self, order: Order) -> Order:
@@ -426,42 +473,229 @@ class OrderManager:
         self._store.put(order)
         return order
 
-    def _protect(self) -> None:
-        for entry in self._store.orders():
-            req = entry.request
-            if req.role is not OrderRole.ENTRY or req.attach_stop is None:
+    def _protect(self, selling: tuple[str, InstrumentRef] | None) -> None:
+        """Place the missing stops of what the bots hold now (not of every past trade)."""
+        orders = self._store.orders()
+        known = {o.client_order_id: o for o in orders}
+        for position in open_positions(orders, received=self.received, specs=self._specs):
+            if (position.bot_id, position.ref) == selling:
                 continue
-            if entry.filled_quantity == 0 or self._has_stop(entry):
-                continue
-            if self._broker.supports_brackets(req.ref.asset_class):
-                self._refresh_legs(entry)
-                if not self._has_stop(entry):
-                    self._emit("unprotected", entry)  # bracket leg not visible yet
-                continue
-            if entry.is_open:  # still filling: the stop goes on once the entry stops filling
-                self._emit("unprotected", entry)
-                continue
-            spec = self._specs.get(req.ref)
-            if spec is None:
-                self._emit("unprotected", entry)
-                continue
-            stop = build_protective_stop(req, filled=entry.filled_quantity, spec=spec)
-            placed = self.submit(stop)
-            if placed.status is OrderStatus.REJECTED:
-                self._emit("unprotected", entry)
+            missing = [
+                e
+                for e in position.entries
+                if e.request.attach_stop is not None and not self._has_stop(e, known.get)
+            ]
+            for entry in missing:
+                if not self._place_stop(entry, position):
+                    self._emit("unprotected", entry)
+            if not missing:
+                self._report_uncovered(position)
+
+    def _report_uncovered(self, position: OpenPosition) -> None:
+        """Its stop was cancelled or lapsed, or part of it was sold. The loss guard places a new
+        one. The coins kept for a fee that turned out lower may stay without (spec 020)."""
+        fees = self._broker.coin_fees(position.ref.asset_class)
+        kept = Decimal(0) if fees is None else position.bought * fees.taker
+        buy = position.last_buy
+        if position.stop is None or buy is None or position.uncovered <= kept:
+            return
+        detail = f"{position.uncovered} {position.ref.symbol} has no working stop"
+        self._emit("unprotected", replace(buy, detail=detail))
+
+    def _place_stop(self, entry: Order, position: OpenPosition) -> bool:
+        req = entry.request
+        if self._broker.supports_brackets(req.ref.asset_class):
+            self._refresh_legs(entry)
+            return self._has_stop(entry, self._store.get)  # else: not visible yet
+        spec = self._specs.get(req.ref)
+        if entry.is_open or spec is None:  # still filling: the stop goes on once it stops
+            return False
+        quantity = round_down_to_step(self.received(entry), spec.lot_step)
+        if not 0 < quantity <= position.uncovered:
+            return False
+        placed = self.submit(build_protective_stop(req, filled=quantity, spec=spec))
+        if placed.is_open:
+            position.sells.append(placed)
+        return placed.status is not OrderStatus.REJECTED
 
     def _refresh_legs(self, entry: Order) -> None:
         found, _ = self._query(entry.client_order_id)
         for leg in found.legs if found is not None else ():
             self._adopt_leg(leg)
 
-    def _has_stop(self, entry: Order) -> bool:
+    def _has_stop(self, entry: Order, find: Callable[[str], Order | None]) -> bool:
         cid = entry.client_order_id
-        for stop_id in (bracket_leg_id(cid), protective_stop_id(cid, entry.filled_quantity)):
-            stop = self._store.get(stop_id)
-            if stop is not None and stop.status is not OrderStatus.REJECTED:
-                return True
-        return False
+        spec = self._specs.get(entry.request.ref)
+        quantities = [entry.filled_quantity]
+        if spec is not None:
+            # Placed before or after the fee was known: either way it's this entry's stop.
+            for received in (self._least_received(entry), entry.held_quantity):
+                quantities.append(round_down_to_step(received, spec.lot_step))
+        stops = (
+            find(i)
+            for i in (bracket_leg_id(cid), *(protective_stop_id(cid, q) for q in quantities))
+        )
+        return any(s is not None and s.status is not OrderStatus.REJECTED for s in stops)
+
+    # ------------------------------------------------------------------ fees in the coin
+
+    def settle_fees(self, there: Mapping[str, Decimal] | None = None) -> dict[str, Decimal]:
+        """Book the coin fee of a finished buy once the account shows exactly that fee (spec 020).
+
+        Args:
+            there: The account's positions, if just read. Must be older than our own records, so
+                that a fill in between shows as one we haven't booked.
+
+        Returns the coins whose fee can't be judged yet (the buy is still filling, or the broker
+        couldn't be read) with the most that fee may explain of a difference with the account.
+        Any other difference is left alone: reconciliation then finds it and halts entries.
+        """
+        with self._lock:
+            orders = self._store.orders()
+            waiting: dict[InstrumentRef, list[Order]] = {}
+            for order in orders:
+                if self._awaits_fee(order):
+                    waiting.setdefault(order.request.ref, []).append(order)
+            if not waiting or not self._coin_fees_enabled:
+                return {}
+            if there is None:
+                try:
+                    there = self._broker.positions()
+                except BrokerError:
+                    self._gate.record_error()
+            undecided = {}
+            for ref, buys in waiting.items():
+                if there is None or not self._all_booked(ref, buys, orders):
+                    undecided[ref.symbol] = sum(
+                        (o.filled_quantity - self._least_received(o) for o in buys), Decimal(0)
+                    )
+                    continue
+                taken = _net(orders).get(ref.symbol, Decimal(0)) - there.get(ref.symbol, Decimal(0))
+                # With more than one, nobody can tell which buy paid what.
+                if len(buys) > 1 or not self._settle(buys[0], taken):
+                    self._report_unsettled(buys, taken)
+            return undecided
+
+    def _report_unsettled(self, buys: list[Order], taken: Decimal) -> None:
+        """Say once why no bot can buy the coin; the account gets a moment to catch up first."""
+        for order in buys:
+            cid, symbol = order.client_order_id, order.request.ref.symbol
+            waited = self._clock.now() - order.updated_at
+            if cid in self._told or waited < UNKNOWN_GRACE:
+                continue
+            self._told.add(cid)
+            why = (
+                f"the account shows a fee of {taken}, not the published one"
+                if len(buys) == 1
+                else f"{len(buys)} buys share one fee"
+            )
+            self._events.emit(
+                "coin_fee_unsettled",
+                {
+                    "client_order_id": cid,
+                    "bot_id": order.request.bot_id,
+                    "symbol": symbol,
+                    "detail": f"{why}; no bot can buy {symbol} until this is settled",
+                },
+            )
+
+    def _settle(self, order: Order, taken: Decimal) -> bool:
+        """Book ``taken`` if it's the published fee of this buy; False if it isn't."""
+        cid = order.client_order_id
+        fees = self._broker.coin_fees(order.request.ref.asset_class)
+        shares = None if fees is None else match_fees(self._store.fills_of(cid), taken, fees)
+        if shares is None:
+            return False
+        self._store.book_fee(replace(order, fee_quantity=taken, fee_settled=True), shares)
+        self._events.emit(
+            "coin_fee_booked",
+            {
+                "client_order_id": cid,
+                "bot_id": order.request.bot_id,
+                "symbol": order.request.ref.symbol,
+                "fee_quantity": str(taken),
+            },
+        )
+        return True
+
+    def _awaits_fee(self, order: Order) -> bool:
+        return (
+            order.request.side is Side.BUY
+            and order.filled_quantity > 0
+            and not order.fee_settled
+            and self._broker.coin_fees(order.request.ref.asset_class) is not None
+        )
+
+    def _all_booked(self, ref: InstrumentRef, buys: list[Order], orders: list[Order]) -> bool:
+        """True if these buys are finished and we've booked every fill of the coin since then."""
+        if any(o.is_open for o in buys):
+            return False
+        since = min(o.created_at for o in buys)
+        return all(
+            self._fills_known(o.client_order_id)
+            for o in orders
+            if o.request.ref == ref
+            and o.status is not OrderStatus.REJECTED
+            and (o.is_open or o.updated_at >= since)
+        )
+
+    def _coin_fee_problem(self, ref: InstrumentRef) -> str | None:
+        """Why a buy can't be sent on a venue that takes its fee in the coin."""
+        if self._broker.coin_fees(ref.asset_class) is None:
+            return None
+        if not self._coin_fees_enabled:
+            return "booking coin fees is switched off"  # its stop would be refused
+        unsettled = any(
+            o.request.ref == ref
+            and o.request.side is Side.BUY
+            and (o.is_open or self._awaits_fee(o))
+            for o in self._store.orders()
+        )
+        return f"another buy of {ref.symbol} isn't settled yet" if unsettled else None
+
+    def _least_received(self, order: Order) -> Decimal:
+        fees = self._broker.coin_fees(order.request.ref.asset_class)
+        if fees is None:
+            return order.filled_quantity
+        return after_fee(order.filled_quantity, len(order.fill_ids), fees)
+
+    def received(self, order: Order) -> Decimal:
+        """What an order surely moved: exact once its coin fee is booked, until then the least."""
+        return self._least_received(order) if self._awaits_fee(order) else order.held_quantity
+
+    def refused_lately(self, request: OrderRequest) -> bool:
+        """True if the broker refused such a small sell in the last hour, so it would again."""
+        if request.role is not OrderRole.EXIT or not is_small(request):
+            return False
+        since = self._clock.now() - RETRY_SMALL
+        return any(
+            o.request.bot_id == request.bot_id
+            and o.request.ref == request.ref
+            and o.request.role is OrderRole.EXIT
+            and o.request.quantity >= request.quantity
+            and o.status is OrderStatus.REJECTED
+            and o.detail.startswith(REFUSED)
+            and o.updated_at > since
+            for o in self._store.orders()
+        )
+
+    def _only_free(self, request: OrderRequest) -> tuple[OrderRequest, str | None]:
+        """The sell order, cut down to what this bot surely has and no other order is selling:
+        never another bot's holding, and nothing the broker would refuse as too small."""
+        free = Decimal(0)
+        for o in self._store.orders():
+            if o.request.bot_id != request.bot_id or o.request.ref != request.ref:
+                continue
+            if o.request.side is Side.BUY:
+                free += self.received(o)
+            else:
+                free -= o.filled_quantity + (o.remaining if o.is_open else 0)
+        spec = self._specs.get(request.ref)
+        if spec is not None:
+            free = spec.sellable(free)
+        if free <= 0:
+            return request, "nothing left to sell"
+        return replace(request, quantity=min(request.quantity, free)), None
 
     # ------------------------------------------------------------------ views
 
@@ -471,12 +705,7 @@ class OrderManager:
 
     def positions(self) -> dict[str, Decimal]:
         """Our position per symbol, from our own fills (what reconciliation compares)."""
-        out: dict[str, Decimal] = {}
-        for order in self._store.orders():
-            sign = 1 if order.request.side is Side.BUY else -1
-            symbol = order.request.ref.symbol
-            out[symbol] = out.get(symbol, Decimal(0)) + sign * order.filled_quantity
-        return {s: q for s, q in out.items() if q != 0}
+        return _net(self._store.orders())
 
     def cash_effect(self) -> Decimal:
         """Cash our own fills moved: buys cost notional + fees, sells bring notional - fees."""
@@ -501,3 +730,12 @@ class OrderManager:
                 "detail": order.detail,
             },
         )
+
+
+def _net(orders: Iterable[Order]) -> dict[str, Decimal]:
+    out: dict[str, Decimal] = {}
+    for order in orders:
+        sign = 1 if order.request.side is Side.BUY else -1
+        symbol = order.request.ref.symbol
+        out[symbol] = out.get(symbol, Decimal(0)) + sign * order.held_quantity
+    return {s: q for s, q in out.items() if q != 0}

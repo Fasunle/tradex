@@ -71,7 +71,7 @@ def build(
     with Session(db) as session:
         rows = list(session.scalars(select(Bot).order_by(Bot.name)))
     marks, realized = bot_health.histories(db)
-    trades = closed_trades(queries.all_fills(db))
+    trades = closed_trades(queries.all_fills(db), queries.trading_rules(db))
     health = {h.bot_id: h for h in bot_health.health(db, snapshots, state).bots}
 
     def bot_score(b: Bot) -> BotScoreOut:
