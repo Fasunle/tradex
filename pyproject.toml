@@ -135,10 +135,16 @@ money_globs = [
 
 # ---------------------------------------------------------------- mutmut (CI, Linux only)
 # Money paths need >= 85% mutation score (doc 10 §2a); scripts/check_mutation.py enforces it.
+[tool.tradex.mutation]
+packages = ["risk", "capital", "execution", "orchestrator"]
+
+# Paths are relative to the single-src copy that scripts/run_mutation.py makes, not to this folder.
 [tool.mutmut]
-paths_to_mutate = ["packages/py/risk/src/", "packages/py/capital/src/", "packages/py/execution/src/", "packages/py/orchestrator/src/"]
-tests_dir = ["packages/py/risk/tests/", "packages/py/capital/tests/", "packages/py/execution/tests/", "packages/py/orchestrator/tests/"]
-do_not_mutate = ["packages/py/risk/src/tradex_risk/testing.py", "packages/py/execution/src/tradex_execution/testing.py", "packages/py/orchestrator/src/tradex_orchestrator/testing.py"]
+source_paths = ["src/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+# Fixed examples and no time limits, to keep the score repeatable.
+pytest_add_cli_args = ["--hypothesis-profile=ci"]
+do_not_mutate = ["src/*/testing.py"]
 
 # ---------------------------------------------------------------- import-linter
 [tool.importlinter]

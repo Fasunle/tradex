@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from tradex_capital.book import Approval, ApprovalRequiredError, CapitalBook
-from tradex_capital.ledger import LedgerError, MovementKind
+from tradex_capital.ledger import Account, LedgerError, MovementKind
 from tradex_capital.sweeps import DrawdownShrink, SweepRules
 from tradex_core.money import Money
 
@@ -149,3 +149,63 @@ def test_bad_pnl_and_loss_beyond_capital() -> None:
         b.record_trade(D("NaN"), AT)
     with pytest.raises(LedgerError, match="negative"):
         b.record_trade(D(-101), AT)
+
+
+def test_every_movement_is_labelled_in_the_ledger() -> None:
+    b = CapitalBook("alpaca", "usd", SweepRules(per_trade_lock=D("0.5")))
+    b.deposit(D(1000), AT, "wire")
+    b.approve_to_trading(D(1000), AT, OK)
+    b.lock(D(100), AT, "lower the cap")
+    withdrawn = b.withdrawal(D(50), AT, "rent")
+    b.record_trade(D(20), AT, "AAPL")
+    assert [(g.kind, g.memo) for g in b.ledger] == [
+        (MovementKind.DEPOSIT, "wire"),
+        (MovementKind.APPROVE_TO_TRADING, ""),
+        (MovementKind.LOCK, "lower the cap"),
+        (MovementKind.WITHDRAWAL, "rent"),
+        (MovementKind.REALIZED_PNL, "AAPL"),
+        (MovementKind.SWEEP, "lock 10.00, ceiling 0, shrink 0"),
+    ]
+    assert withdrawn.group.kind is MovementKind.WITHDRAWAL
+
+
+def test_movements_without_a_memo_have_an_empty_one() -> None:
+    b = funded()
+    b.lock(D(100), AT)
+    b.withdrawal(D(50), AT)
+    b.record_trade(D(20), AT)
+    assert {g.memo for g in b.ledger} == {""}
+
+
+def test_cent_sized_movements_are_booked() -> None:
+    b = funded(SweepRules(per_trade_lock=D("0.5")))
+    b.lock(D("0.50"), AT)
+    r = b.withdrawal(D("0.75"), AT)  # 0.50 from the vault, 0.25 from trading
+    assert (r.from_vault, r.from_trading) == (usd("0.50"), usd("0.25"))
+    assert b.record_trade(D(1), AT).sweep_group is not None
+    assert b.balances().vault == usd("0.50")
+
+
+def test_withdrawals_only_touch_the_accounts_they_use() -> None:
+    b = funded()
+    b.lock(D(100), AT)
+    vault_only = b.withdrawal(D(100), AT).group
+    trading_only = b.withdrawal(D(100), AT).group
+    assert [p.account for p in vault_only.postings] == [Account.PAID_OUT, Account.VAULT]
+    assert [p.account for p in trading_only.postings] == [Account.PAID_OUT, Account.TRADING]
+
+
+def test_errors_name_the_problem() -> None:
+    b = funded()
+    for call, message in (
+        (lambda: b.deposit(D(0), AT), "deposit must be a positive amount"),
+        (lambda: b.lock(D(0), AT), "amount must be a positive amount"),
+        (lambda: b.approve_to_trading(D(0), AT, OK), "amount must be a positive amount"),
+        (lambda: b.withdrawal(D(0), AT), "withdrawal must be a positive amount"),
+        (lambda: b.record_trade(D("NaN"), AT), "pnl must be finite"),
+    ):
+        with pytest.raises(LedgerError) as err:
+            call()
+        assert str(err.value) == message
+    with pytest.raises(ApprovalRequiredError, match=r"^re-authenticated approval required$"):
+        b.approve_to_trading(D(1), AT, Approval("", reauthenticated=True))

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 import { GoalsLoader } from "@/components/goals/goals-loader";
 
@@ -72,7 +72,7 @@ describe("pages frame their sections", () => {
     expect(screen.getByText("metrics")).toBeInTheDocument();
     render(<BacktestsPage />);
     expect(screen.getByText("backtests")).toBeInTheDocument();
-    render(await BacktestPage({ params: Promise.resolve({ strategy: "trend%5Frotation" }) }));
+    await act(async () => render(<BacktestPage params={Promise.resolve({ strategy: "trend%5Frotation" })} />));
     expect(screen.getByRole("heading", { name: "trend_rotation" })).toBeInTheDocument();
     expect(screen.getByText("backtest detail")).toBeInTheDocument();
   });
@@ -80,9 +80,18 @@ describe("pages frame their sections", () => {
   it("crypto", async () => {
     render(<CryptoPage />);
     expect(screen.getByText("crypto list")).toBeInTheDocument();
-    render(await CryptoSymbolPage({ params: Promise.resolve({ pair: "BTC-USD" }) }));
+    await act(async () => render(<CryptoSymbolPage params={Promise.resolve({ pair: "BTC-USD" })} />));
     expect(screen.getByRole("heading", { name: "BTC/USD" })).toBeInTheDocument();
     expect(screen.getByText("crypto screen")).toBeInTheDocument();
+  });
+
+  // Awaiting `params` in the page itself, outside <Suspense>, fails `next build` (cacheComponents).
+  it.each([
+    ["backtest", <BacktestPage key="b" params={new Promise(() => {})} />, "backtest detail"],
+    ["crypto", <CryptoSymbolPage key="c" params={new Promise(() => {})} />, "crypto screen"],
+  ])("%s shows its shell while the route params are pending", (_name, page, section) => {
+    render(page);
+    expect(screen.getByText(section)).toBeInTheDocument();
   });
 
   it("bots", () => {

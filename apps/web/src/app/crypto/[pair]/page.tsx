@@ -3,16 +3,18 @@ import { Suspense } from "react";
 
 import { CryptoFromParams } from "@/components/crypto/crypto-sections";
 import { AppShell } from "@/components/layout/app-shell";
+import { ParamHeading } from "@/components/layout/param-heading";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export const metadata: Metadata = { title: "Crypto" };
 
-export default async function CryptoSymbolPage({ params }: { params: Promise<{ pair: string }> }) {
-  const { pair } = await params;
+export default function CryptoSymbolPage({ params }: { params: Promise<{ pair: string }> }) {
   return (
     <AppShell activeHref="/crypto">
       <header className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">{decodeURIComponent(pair).replace("-", "/")}</h1>
+        <Suspense fallback={<Skeleton className="h-8 w-48" />}>
+          <ParamHeading params={params} title={({ pair }) => decodeURIComponent(pair).replace("-", "/")} />
+        </Suspense>
       </header>
       <Suspense fallback={<Skeleton className="h-96 w-full" />}>
         <CryptoFromParams params={params} />

@@ -49,12 +49,10 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - name: Run mutmut on risk + capital + execution
-        run: uv run --with "mutmut>=3.2" mutmut run --max-children 4
-      - name: Export stats
-        run: uv run --with "mutmut>=3.2" mutmut export-cicd-stats
+      - name: Run mutmut on risk + capital + execution + orchestrator
+        run: uv run --with "mutmut==3.10.0" python scripts/run_mutation.py --max-children 4
       - name: Mutation score gate
-        run: uv run python scripts/check_mutation.py
+        run: uv run python scripts/check_mutation.py build/mutation/mutants/mutmut-cicd-stats.json
 
   frontend:
     name: Frontend (TypeScript) - lint, types, tests, coverage, build

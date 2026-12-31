@@ -33,7 +33,7 @@ T0 = datetime(2026, 12, 7, 15, 0, 10, tzinfo=UTC)
 ORIGIN = "http://localhost:3000"
 HTTP_OK = 200
 USER = "me"
-PASSWORD = "correct horse battery"  # noqa: S105 - test-only fixture password
+PASSWORD = "correct horse battery"  # noqa: S105  # nosec B105 - test-only fixture
 
 
 @dataclass

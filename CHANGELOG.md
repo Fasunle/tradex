@@ -47,8 +47,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 - `tradex_db` models use `tradex_core.market.AssetClass` (one enum for the whole system).
 
 ### Fixed
+- `next build` failed on `/backtests/[strategy]` and `/crypto/[pair]`: the pages awaited the route params outside `<Suspense>`. The title is now a `ParamHeading` inside its own boundary.
+- The CI mutation gate never ran a mutant: mutmut only supports a single `src/`, so it found no tests and then imported the unmutated packages. `scripts/run_mutation.py` stages the money packages (`[tool.tradex.mutation]`) into one project and runs mutmut (pinned) there. Its first real score was 84.1%, so tests were added for `risk`, `capital` and `orchestrator` (boundaries, ledger labels, combined sweeps, the portfolio snapshot, event payloads). It is now 88.0%.
 - Blank `TRADEX_ALPACA_*` / `TRADEX_FRED_API_KEY` / `TRADEX_SEC_USER_AGENT` lines (as shipped in `.env.example`) now count as not set, so `pnpm engine` and `pnpm broker-check` say which keys are missing instead of failing with Alpaca's `HTTP 401: unauthorized`.
 - Equity history: drawdown is measured on the drawn growth line, so it is exactly 0 wherever the line is at its peak (Decimal rounding could leave ~1e-28).
+
+### Security
+- `ccxt` ≥ 4.6, where `orjson` is optional: `orjson` 3.13.0 (PYSEC-2026-4403 to 4406, no fixed release) is no longer installed. ccxt falls back to the standard `json`.
 
 ### Removed
 - `TRADEX_CRYPTO_VENUE` setting (unused; the universe file decides venues).

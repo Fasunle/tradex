@@ -71,20 +71,52 @@ def test_minimum_sweep_and_rounding_down() -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs",
+    ("kwargs", "message"),
     [
-        {"per_trade_lock": D("1.1")},
-        {"per_trade_lock": D("-0.1")},
-        {"capital_ceiling": D(-1)},
-        {"minimum_sweep": D(-1)},
+        ({"per_trade_lock": D("1.1")}, "per_trade_lock must be within 0..1"),
+        ({"per_trade_lock": D("-0.1")}, "per_trade_lock must be within 0..1"),
+        ({"capital_ceiling": D(-1)}, "capital_ceiling must be >= 0"),
+        ({"minimum_sweep": D(-1)}, "minimum_sweep must be >= 0"),
     ],
 )
-def test_rule_validation(kwargs: dict[str, Decimal]) -> None:
-    with pytest.raises(ValueError, match=r"\w"):
+def test_rule_validation(kwargs: dict[str, Decimal], message: str) -> None:
+    with pytest.raises(ValueError, match=r"\w") as err:
         SweepRules(**kwargs)  # type: ignore[arg-type]
+    assert str(err.value) == message
 
 
-@pytest.mark.parametrize(("threshold", "cap"), [(D(0), D(1)), (D(1), D(1)), (D("0.1"), D(-1))])
-def test_shrink_validation(threshold: Decimal, cap: Decimal) -> None:
-    with pytest.raises(ValueError, match=r"\w"):
+@pytest.mark.parametrize(
+    ("threshold", "cap", "message"),
+    [
+        (D(0), D(1), "threshold must be within (0, 1)"),
+        (D(1), D(1), "threshold must be within (0, 1)"),
+        (D("0.1"), D(-1), "new_cap must be >= 0"),
+    ],
+)
+def test_shrink_validation(threshold: Decimal, cap: Decimal, message: str) -> None:
+    with pytest.raises(ValueError, match=r"\w") as err:
         DrawdownShrink(threshold, cap)
+    assert str(err.value) == message
+
+
+def test_zero_caps_lock_everything() -> None:
+    assert plan(SweepRules(capital_ceiling=D(0))).ceiling == D(1000)
+    shrink = SweepRules(drawdown_shrink=DrawdownShrink(D("0.15"), D(0)))
+    assert plan(shrink, trading_after_pnl="800").shrink == D(800)
+
+
+def test_ceiling_and_shrink_together_never_lock_the_same_money_twice() -> None:
+    rules = SweepRules(capital_ceiling=D(1000), drawdown_shrink=DrawdownShrink(D("0.15"), D(700)))
+    p = plan(rules, trading_after_pnl="1200", trading_peak="2000")
+    assert p == SweepPlan(ceiling=D(200), shrink=D(300))  # 1200 - 500 = the new cap
+
+
+def test_small_profits_lock_and_losses_dont_even_without_high_water_mark() -> None:
+    assert plan(SweepRules(per_trade_lock=D("0.5")), pnl="0.50").lock == D("0.25")
+    off = SweepRules(per_trade_lock=D("0.5"), high_water_mark=False)
+    assert plan(off, pnl="-100").lock == 0
+
+
+def test_a_sweep_exactly_at_the_minimum_happens() -> None:
+    rules = SweepRules(per_trade_lock=D("0.5"), minimum_sweep=D(10))
+    assert plan(rules, pnl="20").lock == D(10)

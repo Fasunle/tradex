@@ -189,17 +189,18 @@ class Runtime:
                 trading_capital=portfolio.trading_capital,
             )
         if self.marks is not None:
-            self._mark_bots(now, held)
+            self._mark_bots(self.marks, now, held)
         # Tells open dashboard pages to reload the state (spec 012); the snapshot is the truth.
         self.events.emit("state_published", {"at": now.isoformat()})
 
-    def _mark_bots(self, now: datetime, held: Sequence[Mapping[str, object]]) -> None:
+    def _mark_bots(
+        self, marks: SqlBotMarkStore, now: datetime, held: Sequence[Mapping[str, object]]
+    ) -> None:
         """Each bot's allocation and unrealized P&L for today; unknown if any price is missing."""
-        assert self.marks is not None  # noqa: S101  (checked by the caller)
         for b in self.bots:
             mine = [p["unrealized_pnl"] for p in held if p["bot_id"] == b.bot.id]
             known = [v for v in mine if isinstance(v, Decimal)]
-            self.marks.record(
+            marks.record(
                 now,
                 b.bot.id,
                 allocation=b.bot.allocation,

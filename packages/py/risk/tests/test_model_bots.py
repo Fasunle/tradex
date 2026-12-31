@@ -29,40 +29,46 @@ def test_default_clusters() -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs",
+    ("kwargs", "message"),
     [
-        {"bot_id": ""},
-        {"entry_price": D(0)},
-        {"entry_price": D("Infinity")},
-        {"strength": D("1.1")},
-        {"regime_multiplier": D(-1)},
-        {"stop": D(0)},
-        {"exit_quantity": D(0)},
+        ({"bot_id": ""}, "bot_id is required"),
+        ({"entry_price": D(0)}, "entry_price must be positive"),
+        ({"entry_price": D("Infinity")}, "entry_price must be positive"),
+        ({"strength": D("1.1")}, "strength must be within 0..1"),
+        ({"regime_multiplier": D(-1)}, "regime_multiplier must be within 0..1"),
+        ({"stop": D(0)}, "stop must be positive"),
+        ({"exit_quantity": D(0)}, "exit_quantity must be positive"),
     ],
 )
-def test_proposal_validation(kwargs: dict[str, object]) -> None:
+def test_proposal_validation(kwargs: dict[str, object], message: str) -> None:
     base: dict[str, object] = {
         "bot_id": "b1",
         "ref": ref(),
         "intent": Intent.ENTRY,
         "entry_price": D(100),
     }
-    with pytest.raises(ValueError, match=r"\w"):
+    with pytest.raises(ValueError, match=r"\w") as err:
         Proposal(**{**base, **kwargs})  # type: ignore[arg-type]
+    assert str(err.value) == message
+
+
+def test_fractional_exit_quantities_are_valid() -> None:
+    p = Proposal("b1", crypto(), Intent.EXIT, D(100), exit_quantity=D("0.5"))
+    assert p.exit_quantity == D("0.5")
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    ("field", "value", "message"),
     [
-        ("equity", D(-1)),
-        ("cash", D("NaN")),
-        ("trading_capital", D(-5)),
-        ("peak_equity", D(0)),
-        ("day_start_equity", D(-1)),
-        ("orders_today", -1),
+        ("equity", D(-1), "equity must be a non-negative amount"),
+        ("cash", D("NaN"), "cash must be a non-negative amount"),
+        ("trading_capital", D(-5), "trading_capital must be a non-negative amount"),
+        ("peak_equity", D(0), "peak_equity must be positive"),
+        ("day_start_equity", D(-1), "day_start_equity must be positive"),
+        ("orders_today", -1, "orders_today must be >= 0"),
     ],
 )
-def test_portfolio_validation(field: str, value: object) -> None:
+def test_portfolio_validation(field: str, value: object, message: str) -> None:
     base = {
         "equity": D(1),
         "cash": D(1),
@@ -71,8 +77,10 @@ def test_portfolio_validation(field: str, value: object) -> None:
         "day_start_equity": D(1),
         "week_start_equity": D(1),
     }
-    with pytest.raises(ValueError, match=r"\w"):
+    Portfolio(**base)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match=r"\w") as err:
         Portfolio(**{**base, field: value})  # type: ignore[arg-type]
+    assert str(err.value) == message
 
 
 def test_risk_capital_is_the_smaller_of_equity_and_trading_capital() -> None:
@@ -87,6 +95,8 @@ def test_market_info_validation() -> None:
         MarketInfo(None, D(1), datetime(2026, 1, 1), NOW)  # noqa: DTZ001
     with pytest.raises(ValueError, match="volatility"):
         MarketInfo(None, D(1), NOW, NOW, annual_volatility=float("nan"))
+    with pytest.raises(ValueError, match="volatility"):
+        MarketInfo(None, D(1), NOW, NOW, annual_volatility=-0.1)
     assert market(vol=None).annual_volatility is None
 
 
@@ -101,16 +111,17 @@ def test_decision_reason() -> None:
 
 # -- bots -----------------------------------------------------------------------------------
 @pytest.mark.parametrize(
-    "kwargs",
+    ("kwargs", "message"),
     [
-        {"id": ""},
-        {"asset_classes": frozenset()},
-        {"allocation": D(-1)},
-        {"max_positions": 0},
-        {"risk_per_trade": D(0)},
+        ({"id": ""}, "bot id and strategy_id are required"),
+        ({"strategy_id": ""}, "bot id and strategy_id are required"),
+        ({"asset_classes": frozenset()}, "a bot trades at least one asset class"),
+        ({"allocation": D(-1)}, "allocation must be a non-negative amount"),
+        ({"max_positions": 0}, "max_positions must be >= 1"),
+        ({"risk_per_trade": D(0)}, "risk_per_trade must be positive"),
     ],
 )
-def test_bot_validation(kwargs: dict[str, object]) -> None:
+def test_bot_validation(kwargs: dict[str, object], message: str) -> None:
     base: dict[str, object] = {
         "id": "b",
         "strategy_id": "s",
@@ -118,15 +129,25 @@ def test_bot_validation(kwargs: dict[str, object]) -> None:
         "allocation": D(10),
         "max_positions": 1,
     }
-    with pytest.raises(BotConfigError):
+    with pytest.raises(BotConfigError) as err:
         Bot(**{**base, **kwargs})  # type: ignore[arg-type]
+    assert str(err.value) == message
+
+
+def test_zero_allocation_and_zero_capital_are_valid() -> None:
+    b = BotBook(D(1000), [bot("a", allocation="0")])
+    assert b.allocated == 0
+    b.set_trading_capital(D(0))
+    assert b.trading_capital == 0
 
 
 def test_allocations_can_never_exceed_trading_capital() -> None:
     b = book(bot("a", allocation="60000"), bot("b", allocation="40000"))
     assert b.allocated == D(100000)
     assert len(b) == 2
-    with pytest.raises(BotConfigError, match="exceed"):
+    with pytest.raises(
+        BotConfigError, match="allocations 100001 would exceed trading capital 100000"
+    ):
         b.upsert(bot("c", allocation="1"))
     b.upsert(bot("a", allocation="50000"))  # replacing a bot counts its new allocation only
     b.upsert(bot("c", allocation="10000"))
@@ -144,7 +165,7 @@ def test_pause_and_capital_changes() -> None:
     assert b.trading_capital == D(500)
     assert not b.consistent_with(D(500))  # ... and the gate then fails closed
     assert b.consistent_with(D(800))
-    with pytest.raises(BotConfigError):
+    with pytest.raises(BotConfigError, match=r"^trading capital must be a non-negative amount$"):
         b.set_trading_capital(D(-1))
 
 
