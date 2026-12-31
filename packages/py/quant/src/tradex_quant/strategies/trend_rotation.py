@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import ClassVar
@@ -29,7 +30,7 @@ class TrendRotation:
         out: list[Signal] = []
         for ref, s in ctx.series.items():
             c = s.close
-            if len(c) <= max(self.trend_ma, self.lookback):
+            if len(c) <= self._history:
                 continue
             mom = float(ind.momentum(c, self.lookback, self.skip)[-1])
             if c[-1] > ind.sma(c, self.trend_ma)[-1] and mom > 0:
@@ -53,6 +54,22 @@ class TrendRotation:
                 )
             )
         return out
+
+    def explain(self, ctx: MarketContext) -> dict[InstrumentRef, str]:
+        if ctx.as_of.weekday() != self.rebalance_weekday:
+            day = calendar.day_name[self.rebalance_weekday]
+            return dict.fromkeys(ctx.series, f"it only trades on {day}s")
+        short = {
+            ref: f"needs more than {self._history} daily prices, has {len(s.close)}"
+            for ref, s in ctx.series.items()
+            if len(s.close) <= self._history
+        }
+        flat = {s.ref: s.reason for s in self.generate(ctx) if s.direction is Direction.FLAT}
+        return short | flat
+
+    @property
+    def _history(self) -> int:
+        return max(self.trend_ma, self.lookback)
 
     def _flat(self, ref: InstrumentRef, reason: str) -> Signal:
         return Signal(ref, Direction.FLAT, 0.0, reason, self.id)

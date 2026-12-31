@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { BotsOverview } from "@/components/bots/bot-sections";
+import { FundingNotice } from "@/components/capital/funding-notice";
 import { AppShell } from "@/components/layout/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -20,6 +21,9 @@ export default function BotsPage() {
           New bot
         </Link>
       </header>
+      <Suspense fallback={null}>
+        <FundingNotice />
+      </Suspense>
       <Suspense fallback={<Skeleton className="h-40 w-full" />}>
         <BotsOverview />
       </Suspense>

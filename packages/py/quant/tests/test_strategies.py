@@ -3,6 +3,8 @@ from decimal import Decimal
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from tradex_quant.series import PriceSeries
 from tradex_quant.strategies import REGISTRY, PullbackMeanReversion, TrendRotation
@@ -76,3 +78,54 @@ def test_mean_reversion_entry_and_exit() -> None:
 
 def test_registry() -> None:
     assert set(REGISTRY) == {"trend_rotation", "pullback_mr"}
+
+
+def test_mean_reversion_says_why_it_does_not_buy() -> None:
+    up = list(100 * np.exp(0.003 * np.arange(250)))
+    dip = make_series([*up, up[-1] * 0.97, up[-1] * 0.94], "DIP")
+    down = make_series(list(100 * np.exp(-0.003 * np.arange(250))), "DOWN")
+    rising = make_series(up, "UP")
+    ctx = MarketContext(T0, {s.ref: s for s in (dip, down, rising, dip.head(100))})
+    why = {r.symbol: t for r, t in PullbackMeanReversion().explain(ctx).items()}
+    assert why["DOWN"] == "not above its 200-day average, so it doesn't buy"
+    assert why["UP"] == "no dip: RSI(2) is 100.0, buys under 10"
+    assert why["DIP"] == "needs more than 200 daily prices, has 100"  # the short copy won
+    assert PullbackMeanReversion().explain(MarketContext(T0, {dip.ref: dip})) == {}
+
+
+def test_trend_rotation_says_why_it_does_not_buy() -> None:
+    series = {s.ref: s for s in (trending("A", 0.003), trending("D", -0.002))}
+    short = make_series([1.0] * 50, "SHORT")
+    series[short.ref] = short
+    strat = TrendRotation()
+    monday = strat.explain(MarketContext(T0, series))
+    assert set(monday.values()) == {"it only trades on Tuesdays"}
+    assert len(monday) == 3
+    why = {r.symbol: t for r, t in strat.explain(MarketContext(TUESDAY, series)).items()}
+    assert why == {
+        "D": "below trend or negative momentum",
+        "SHORT": "needs more than 252 daily prices, has 50",
+    }
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    rates=st.lists(st.floats(-0.01, 0.01), min_size=1, max_size=4),
+    last=st.floats(0.8, 1.2),
+    n=st.integers(1, 300),
+    day=st.integers(0, 6),
+    name=st.sampled_from(sorted(REGISTRY)),
+)
+def test_every_instrument_is_a_buy_or_has_a_reason(
+    rates: list[float], last: float, n: int, day: int, name: str
+) -> None:
+    made = []
+    for i, rate in enumerate(rates):
+        prices = list(100 * np.exp(rate * np.arange(n)))
+        made.append(make_series([*prices, prices[-1] * last], f"S{i}"))
+    ctx = MarketContext(T0 + timedelta(days=day), {s.ref: s for s in made})
+    strat = REGISTRY[name]()
+    buys = {s.ref for s in strat.generate(ctx) if s.direction is Direction.LONG}
+    reasons = strat.explain(ctx)
+    assert buys.isdisjoint(reasons)
+    assert buys | set(reasons) == set(ctx.series)

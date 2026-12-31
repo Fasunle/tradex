@@ -66,7 +66,7 @@ from tradex_engine.validation_job import (
 )
 from tradex_execution.broker import Broker
 from tradex_quant.strategies import REGISTRY
-from tradex_risk.limits import RiskLevel
+from tradex_risk.limits import LOSS_CEILINGS, LossLimits, RiskLevel
 
 DEFAULT_SINCE = date(2018, 1, 1)
 
@@ -99,6 +99,7 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="size through the risk engine with this preset (default: equal weight)",
     )
+    _loss_args(bt)
     wf = sub.add_parser("walkforward", help="tune on the past, judge on unseen windows")
     wf.add_argument("--strategy", choices=sorted(DEFAULT_GRIDS), required=True)
     _selection_args(wf)
@@ -113,6 +114,7 @@ def _parser() -> argparse.ArgumentParser:
     wf.add_argument("--max-positions", type=int, default=5)
     wf.add_argument("--risk-level", choices=[r.value for r in RiskLevel], default=None)
     wf.add_argument("--out", type=Path, default=None, help="also write the markdown here")
+    _loss_args(wf)
     fs = sub.add_parser("factors", help="information coefficient of each factor")
     _selection_args(fs)
     fs.add_argument("--since", type=date.fromisoformat, default=None)
@@ -129,6 +131,21 @@ def _selection_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--timeframe", choices=[t.value for t in Timeframe], default="1d")
     p.add_argument("--symbols", nargs="*", default=None, help="only these symbols")
     p.add_argument("--benchmark", default=None, help="symbol for the regime filter / RS factor")
+
+
+def _loss_args(p: argparse.ArgumentParser) -> None:
+    """The bot's own loss limits (spec 015), with a new bot's defaults."""
+    for name, cap in LOSS_CEILINGS.items():
+        default = getattr(LossLimits(), name)
+        text = f"fraction, at most {cap} (default {default})"
+        p.add_argument(f"--{name.replace('_', '-')}", type=Decimal, default=default, help=text)
+    p.add_argument("--no-loss-limits", action="store_true", help="only the strategy's own stops")
+
+
+def _limits(args: argparse.Namespace) -> LossLimits | None:
+    if args.no_loss_limits:
+        return None
+    return LossLimits(**{name: getattr(args, name) for name in LOSS_CEILINGS})
 
 
 def _console(stream: TextIO) -> TextIO:
@@ -263,19 +280,20 @@ def _backtest(
 ) -> int:
     store = _store(engine_factory)
     refs, benchmark = _select(store, args.symbols, args.benchmark)
-    request = BacktestRequest(
-        strategy=REGISTRY[args.strategy](),
-        refs=refs,
-        timeframe=Timeframe(args.timeframe),
-        start=_utc(args.since),
-        cash=args.cash,
-        max_positions=args.max_positions,
-        benchmark=benchmark,
-        risk_level=RiskLevel(args.risk_level) if args.risk_level else None,
-    )
     try:
+        request = BacktestRequest(
+            strategy=REGISTRY[args.strategy](),
+            refs=refs,
+            timeframe=Timeframe(args.timeframe),
+            start=_utc(args.since),
+            cash=args.cash,
+            max_positions=args.max_positions,
+            benchmark=benchmark,
+            risk_level=RiskLevel(args.risk_level) if args.risk_level else None,
+            limits=_limits(args),
+        )
         result, metrics = run_backtest(store, request)
-    except ValueError as exc:  # e.g. no bars stored for these instruments/timeframe
+    except ValueError as exc:  # no bars stored, or a loss limit above its ceiling
         stream.write(f"error: {exc}\n")
         return 2
     stream.write(format_backtest(result, metrics))
@@ -303,6 +321,7 @@ def _validation(
                     max_positions=args.max_positions,
                     benchmark=benchmark,
                     risk_level=level,
+                    limits=_limits(args),
                     wf=WalkForwardConfig(
                         args.train_days, args.test_days, args.objective, args.min_trades
                     ),

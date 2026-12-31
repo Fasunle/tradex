@@ -44,6 +44,16 @@ This stops the system from taking excessive risk to chase an unrealistic goal.
 
 The kill-switch drawdown is set from **your** stated max drawdown, minus a safety margin, so the bot stops before it breaches your tolerance.
 
+### Each bot's own loss limits (spec 015)
+| Limit | Default | Hard cap |
+|---|---|---|
+| Stop-loss per trade (price drop from entry) | 1% | 10% |
+| Risk per trade (% of allocation) | 0.5% | 2% |
+| Daily loss (% of allocation) → close its positions until the next day | 2% | 5% |
+| Maximum loss from its peak (% of allocation) → close its positions, halt until resumed with a reason | 10% | 30% |
+
+They come on top of the account limits above; the tightest one wins.
+
 ## 3. Position sizing
 For each approved proposal, the size is the **minimum** of:
 1. **Risk-based:** `qty = (equity × risk_per_trade) / (entry − stop)`. The stop comes from ATR (e.g. 2–3 × ATR(14)) or the strategy's invalidation level.

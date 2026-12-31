@@ -29,9 +29,12 @@ class CommandKind(enum.StrEnum):
     UPDATE_BOT_PARAMS = "update_bot_params"
     SET_AUTONOMY = "set_autonomy"
     SET_ALLOCATION = "set_allocation"
+    SET_LOSS_LIMITS = "set_loss_limits"
     PAUSE_BOT = "pause_bot"
     RESUME_BOT = "resume_bot"
     FLATTEN_BOT = "flatten_bot"
+    RUN_BOT = "run_bot"
+    TEST_TRADE = "test_trade"
     DELETE_BOT = "delete_bot"
     HALT = "halt"
     REARM = "rearm"
@@ -41,8 +44,8 @@ class CommandKind(enum.StrEnum):
     SIMULATED_TRANSFER = "simulated_transfer"
 
 
-# Always need a re-authenticated user. SET_AUTONOMY / SET_ALLOCATION / CREATE_BOT need it only
-# when they raise risk; the engine checks that against the current value (doc 08 §2.3).
+# Always need a re-authenticated user. SET_AUTONOMY, SET_ALLOCATION, SET_LOSS_LIMITS and CREATE_BOT
+# need it only when they raise risk; the engine checks that against the current value (doc 08 §2.3).
 ALWAYS_SENSITIVE = frozenset(
     {CommandKind.REARM, CommandKind.RESET_RECONCILIATION, CommandKind.MOVE_TO_TRADING}
 )

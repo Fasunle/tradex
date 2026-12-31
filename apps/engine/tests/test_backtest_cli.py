@@ -46,3 +46,15 @@ def test_backtest_with_the_risk_engine_sizer(run: RunCli) -> None:
     assert "strategy trend_rotation" in text
     with pytest.raises(SystemExit, match="2"):
         run(["backtest", "--strategy", "trend_rotation", "--risk-level", "yolo"])
+
+
+def test_backtest_applies_loss_limits_unless_told_not_to(run: RunCli) -> None:
+    base = [*BT, "--strategy", "trend_rotation"]
+    code, limited = run(base)
+    assert code == 0
+    code, own_stops = run([*base, "--no-loss-limits"])
+    assert code == 0
+    assert limited != own_stops
+    code, text = run([*base, "--stop-loss", "0.2"])
+    assert code == 2
+    assert "stop_loss must be above 0 and at most 0.10" in text

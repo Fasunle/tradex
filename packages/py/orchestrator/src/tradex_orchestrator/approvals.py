@@ -104,7 +104,10 @@ class ApprovalQueue:
         specs: Mapping[InstrumentRef, InstrumentSpec],
         last_price: Callable[[InstrumentRef], Decimal],
         ttl: Mapping[AssetClass, timedelta] = DEFAULT_TTL,
+        blocked: Callable[[str], str | None] = lambda _bot_id: None,
     ) -> None:
+        """``blocked`` says why a bot may not enter right now: its loss limits (spec 015) or a
+        halt after the proposal was made (spec 016)."""
         self._store = store
         self._gate = gate
         self._oms = oms
@@ -113,6 +116,7 @@ class ApprovalQueue:
         self._specs = specs
         self._last_price = last_price
         self._ttl = ttl
+        self._blocked = blocked
         self._lock = threading.Lock()
 
     def enqueue(
@@ -173,6 +177,9 @@ class ApprovalQueue:
         """The order to send, or the finished proposal when it can't be sent."""
         if self._clock.now() >= item.expires_at:
             return self._finish(item, ProposalStatus.EXPIRED, by, "expired before approval")
+        why = self._blocked(item.bot_id)
+        if why is not None:
+            return self._finish(item, ProposalStatus.FAILED, by, why)
         spec = self._specs.get(item.ref)
         if spec is None:
             return self._finish(item, ProposalStatus.FAILED, by, "no trading rules")
@@ -195,12 +202,24 @@ class ApprovalQueue:
     def pending(self) -> list[PendingProposal]:
         return self._store.pending()
 
+    def get(self, proposal_id: str) -> PendingProposal | None:
+        return self._store.get(proposal_id)
+
     def reject(self, proposal_id: str, by: str, reason: str = "") -> PendingProposal | None:
         with self._lock:
             item = self._store.get(proposal_id)
             if item is None or item.status is not ProposalStatus.PENDING:
                 return item
             return self._finish(item, ProposalStatus.REJECTED, by, reason or "rejected")
+
+    def reject_for_bot(self, bot_id: str, reason: str) -> list[PendingProposal]:
+        """Reject everything a bot has waiting (it hit a loss limit, or you closed it)."""
+        with self._lock:
+            return [
+                self._finish(p, ProposalStatus.REJECTED, None, reason)
+                for p in self._store.pending()
+                if p.bot_id == bot_id
+            ]
 
     def expire_due(self) -> list[PendingProposal]:
         """Run every minute: expire proposals past their time."""

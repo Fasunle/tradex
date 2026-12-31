@@ -3,6 +3,7 @@ import { LiveRefresh } from "@/components/live/live-provider";
 import { loadCapital, loadHistory, loadPortfolio, loadSweeps, loadTransfers } from "@/lib/server-api";
 
 import { CapitalCards, Exports, SweepHistory, TransfersTable } from "./capital";
+import { MoveMoney } from "./move-money";
 import { SimulatedTransfers } from "./simulated-transfers";
 
 interface Loaders {
@@ -35,6 +36,14 @@ export async function CapitalSection({
       ) : (
         <Failed what="capital" detail={cap.detail} />
       )}
+      {cap.ok && cap.data.totals.length > 0 ? (
+        <Section title="Move money">
+          <p className="max-w-2xl text-sm text-zinc-400">
+            Bots can only use trading capital. Money in the vault is out of their reach. Moving money to trading asks for a code.
+          </p>
+          <MoveMoney />
+        </Section>
+      ) : null}
       <div className="grid gap-8 xl:grid-cols-2">
         <Section title="Sweep history">{sw.ok ? <SweepHistory sweeps={sw.data} /> : <Failed what="sweeps" detail={sw.detail} />}</Section>
         <Section title="Deposits & withdrawals">

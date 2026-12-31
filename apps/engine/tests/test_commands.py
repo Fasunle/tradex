@@ -492,3 +492,128 @@ def test_positions_report_cost_price_pnl_and_stop(rt: Runtime, broker: Simulated
     assert pos["stop"] is not None
     (blind,) = positions(rt.oms.orders(), lambda ref: None)
     assert blind["unrealized_pnl"] is None
+
+
+# ------------------------------------------------------------------ loss limits (spec 015)
+
+
+def limits(**changed: str) -> dict[str, str]:
+    base = {
+        "stop_loss": "0.01",
+        "risk_per_trade": "0.005",
+        "daily_loss": "0.02",
+        "max_loss": "0.10",
+    }
+    return {**base, **changed}
+
+
+def losses(rt: Runtime) -> dict[str, Any]:
+    state = rt.snapshots.get(STATE_KEY)
+    assert state is not None
+    (bot,) = state.payload["bots"]
+    return cast(dict[str, Any], bot["losses"])
+
+
+def test_tightening_a_limit_is_instant_and_loosening_needs_a_code(rt: Runtime, db: Engine) -> None:
+    ok(run(rt, CommandKind.SET_LOSS_LIMITS, bot_id=BOT, limits=limits(stop_loss="0.005")))
+    row = bot_row(db, BOT)
+    assert row is not None
+    assert row.stop_loss == D("0.005")
+    loose = limits(max_loss="0.2")
+    assert "re-auth" in failed(run(rt, CommandKind.SET_LOSS_LIMITS, bot_id=BOT, limits=loose))
+    ok(run(rt, CommandKind.SET_LOSS_LIMITS, reauth=True, bot_id=BOT, limits=loose))
+    bot = rt.gate.bot(BOT)
+    assert bot is not None
+    assert bot.limits is not None
+    assert bot.limits.max_loss == D("0.2")
+    for bad, why in (
+        (limits(max_loss="0.31"), "at most 0.30"),
+        ({"leverage": "2"}, "unknown limits: leverage"),
+        ({"stop_loss": "x"}, "stop_loss must be a decimal"),
+    ):
+        command = run(rt, CommandKind.SET_LOSS_LIMITS, reauth=True, bot_id=BOT, limits=bad)
+        assert why in failed(command)
+
+
+def test_a_new_bot_stores_its_limits(rt: Runtime, db: Engine) -> None:
+    new: dict[str, Any] = {
+        "name": "n",
+        "strategy": "pullback_mr",
+        "asset_class": "crypto",
+        "allocation": "0",
+    }
+    assert "re-auth" in failed(
+        run(rt, CommandKind.CREATE_BOT, **new, limits=limits(daily_loss="0.05"))
+    )
+    ok(run(rt, CommandKind.CREATE_BOT, **new, limits=limits(daily_loss="0.01")))
+    row = bot_row(db, "n")
+    assert row is not None
+    assert (row.daily_loss, row.max_loss) == (D("0.01"), D("0.10"))
+    assert rt.gate.loss_block("n") is None  # checked at once
+
+
+def test_a_bot_at_its_maximum_loss_halts_flattens_and_resumes_with_a_reason(db: Engine) -> None:
+    broker, feed = sim_broker(), Feed()
+    rt = runtime(db, broker, feed)
+    rt.startup()
+    fill_entry(rt, broker)
+    assert losses(rt)["halted"] is False
+    ok(run(rt, CommandKind.SET_LOSS_LIMITS, bot_id=BOT, limits=limits(max_loss="0.001")))
+    feed.price = D(49_000)  # gapped below the stop
+    rt.sync_orders()
+    rt.sync_orders()
+    broker.set_price("BTC/USD", D(49_000))
+    rt.sync_orders()
+    assert broker.positions() == {}
+    rt.publish_state()
+    assert losses(rt)["halted"] is True
+    assert "maximum loss" in losses(rt)["blocked"]
+    audit = SqlAuditLog(db)
+    assert "bot_loss_limit" in [e.action for e in audit.page()]
+    assert audit.verify().ok
+
+    again = runtime(db, broker, feed)  # a restart doesn't forget
+    again.startup()
+    orders = len(again.oms.orders())
+    again.crypto_cycle()
+    assert len(again.oms.orders()) == orders
+    assert failed(run(again, CommandKind.RESUME_BOT, bot_id=BOT)) == "reason is required"
+    ok(run(again, CommandKind.RESUME_BOT, bot_id=BOT, reason="reviewed the trades"))
+    assert again.gate.loss_block(BOT) is None
+
+
+def test_a_dead_price_feed_blocks_entries_and_never_sells_on_an_old_close(db: Engine) -> None:
+    broker, feed = sim_broker(), Feed()
+    rt = runtime(db, broker, feed)
+    rt.startup()
+    fill_entry(rt, broker)
+    held = broker.positions()
+    feed.fail = True
+    rt.sync_orders()
+    rt.sync_orders()
+    assert broker.positions() == held
+    assert rt.gate.loss_block(BOT) == "a price is missing, so the loss is unknown"
+    assert all(o.request.role is not OrderRole.EXIT for o in rt.oms.orders())
+
+
+def test_a_waiting_proposal_cannot_be_approved_once_a_limit_is_hit(
+    broker: SimulatedBroker,
+) -> None:
+    db = make_db()
+    seed(db, autonomy=1)
+    rt = runtime(db, broker)
+    rt.startup()
+    rt.crypto_cycle()
+    (item,) = rt.queue.pending()
+    rt.gate.set_loss_block(BOT, "daily loss limit reached")
+    result = ok(run(rt, CommandKind.APPROVE_PROPOSAL, proposal_id=item.id))
+    assert result == {"status": "failed", "detail": "daily loss limit reached"}
+    assert rt.oms.orders() == []
+    assert rt.gate.reservations() == ()
+
+
+def test_deleting_a_bot_forgets_its_loss_state(rt: Runtime) -> None:
+    ok(run(rt, CommandKind.PAUSE_BOT, bot_id=BOT))
+    assert rt.losses.state(BOT) is not None
+    ok(run(rt, CommandKind.DELETE_BOT, bot_id=BOT))
+    assert rt.losses.state(BOT) is None

@@ -2,6 +2,8 @@
 
 - **Positions:** any difference above one lot step halts new entries (reconciliation breaker,
   manual reset with a written reason). Exits stay allowed.
+- **Opening balance (spec 014):** the first run with an empty ledger books the broker's cash to
+  the vault, once. Not if there are already fills or positions: that cash can't be explained.
 - **Cash:** broker cash vs (baseline + the cash our own fills moved). A difference above the
   tolerance is an external transfer: a deposit goes to the vault, a withdrawal comes out of the
   vault first and lowers trading capital if it's bigger (doc 09). Both are reported. A withdrawal
@@ -90,10 +92,10 @@ class Reconciler:
             halted = True
         effect = self.oms.cash_effect()
         if self._baseline is None:
+            self._book_opening_balance(account.cash, now, notes, clean=not theirs)
             self._baseline = (account.cash, effect)
-            return ReconcileReport(
-                now, tuple(mismatches), halted=halted, notes=("cash baseline set",)
-            )
+            notes.append("cash baseline set")
+            return ReconcileReport(now, tuple(mismatches), halted=halted, notes=tuple(notes))
         base_cash, base_effect = self._baseline
         difference = account.cash - (base_cash + effect - base_effect)
         transfer = None
@@ -104,6 +106,22 @@ class Reconciler:
         elif difference:
             notes.append(f"cash drift {difference} within tolerance")
         return ReconcileReport(now, tuple(mismatches), difference, transfer, halted, tuple(notes))
+
+    def _book_opening_balance(
+        self, cash: Decimal, at: datetime, notes: list[str], *, clean: bool
+    ) -> None:
+        """Book the cash a new install starts with. Not an ``external_transfer``: the equity
+        history already starts at this cash, so it would count it twice."""
+        if self.book is None or len(self.book.ledger) > 0 or cash <= 0:
+            return
+        if not clean or any(o.filled_quantity for o in self.oms.orders()):
+            detail = "opening balance not booked: the ledger is empty but there are trades"
+            self.events.emit("opening_balance_skipped", {"detail": detail})
+            notes.append(detail)
+            return
+        self.book.deposit(cash, at, "opening balance")
+        self.events.emit("opening_balance", {"amount": str(cash)})
+        notes.append(f"opening balance of {cash} booked")
 
     def _book_transfer(self, amount: Decimal, at: datetime, notes: list[str]) -> bool:
         kind = "deposit" if amount > 0 else "withdrawal"

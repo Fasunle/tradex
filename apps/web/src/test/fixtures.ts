@@ -150,6 +150,8 @@ export function bot(over: Partial<S["BotOut"]> = {}): S["BotOut"] {
     allocation_used: "1000",
     unrealized_pnl: "100",
     realized_pnl: "-25.5",
+    limits: { stop_loss: "0.0100000000", risk_per_trade: "0.005", daily_loss: "0.02", max_loss: "0.1" },
+    losses: { today: "10", today_limit: "40", from_peak: "50", from_peak_limit: "200", halted: false, blocked: null },
     ...over,
   };
 }
@@ -199,6 +201,8 @@ export function botDetail(over: Partial<S["BotDetailOut"]> = {}): S["BotDetailOu
     positions: [{ ...portfolio().positions[0]!, stop_distance: "0.127273", opened_at: "2026-12-06T09:00:05Z", report_id: "r1" }],
     recent_orders: [order()],
     recent_commands: [],
+    test_trade: null,
+    last_check: null,
     ...over,
   };
 }

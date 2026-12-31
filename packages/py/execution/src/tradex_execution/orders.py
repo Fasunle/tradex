@@ -116,15 +116,43 @@ def build_protective_stop(
     """Stop-limit sell for the filled part of an entry (venues without bracket orders)."""
     if entry.attach_stop is None:
         raise OrderBuildError("entry has no stop")
-    limit = round_down_to_step(entry.attach_stop * (1 - band(spec.ref, price_band)), spec.tick_size)
+    cid = protective_stop_id(entry.client_order_id, filled)
+    limit = _stop_limit(spec, entry.attach_stop, price_band)
+    return _stop_order(cid, entry.bot_id, spec.ref, filled, (entry.attach_stop, limit))
+
+
+def build_replacement_stop(
+    *, bot_id: str, spec: InstrumentSpec, quantity: Decimal, stop: Decimal, key: str
+) -> OrderRequest:
+    """A new stop-limit sell for a position whose stop lapsed or was cancelled, at the same
+    level (rounded up to the tick, never down)."""
+    qty = round_down_to_step(quantity, spec.lot_step)
+    if qty <= 0:
+        raise OrderBuildError("nothing to protect")
+    level = round_stop_price(stop, spec.tick_size, PositionSide.LONG)
+    cid = client_order_id(bot_id, str(spec.ref), "restop", key)
+    return _stop_order(cid, bot_id, spec.ref, qty, (level, _stop_limit(spec, level)))
+
+
+def _stop_limit(spec: InstrumentSpec, stop: Decimal, price_band: Decimal | None = None) -> Decimal:
+    return round_down_to_step(stop * (1 - band(spec.ref, price_band)), spec.tick_size)
+
+
+def _stop_order(
+    cid: str,
+    bot_id: str,
+    ref: InstrumentRef,
+    quantity: Decimal,
+    levels: tuple[Decimal, Decimal],  # (trigger, limit)
+) -> OrderRequest:
     return OrderRequest(
-        client_order_id=protective_stop_id(entry.client_order_id, filled),
-        bot_id=entry.bot_id,
-        ref=entry.ref,
+        client_order_id=cid,
+        bot_id=bot_id,
+        ref=ref,
         side=Side.SELL,
         role=OrderRole.STOP,
         order_type=OrderType.STOP_LIMIT,
-        quantity=filled,
-        limit_price=limit,
-        stop_price=entry.attach_stop,
+        quantity=quantity,
+        limit_price=levels[1],
+        stop_price=levels[0],
     )

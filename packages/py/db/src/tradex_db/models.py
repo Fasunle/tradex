@@ -133,6 +133,11 @@ class Bot(Base):
         _enum(BotStatus, "bot_status"), default=BotStatus.PAUSED
     )
     params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Its own loss limits, as fractions (spec 015). Ceilings live in tradex_risk.limits.
+    stop_loss: Mapped[Decimal] = mapped_column(ExactNumeric(), default=Decimal("0.01"))
+    risk_per_trade: Mapped[Decimal] = mapped_column(ExactNumeric(), default=Decimal("0.005"))
+    daily_loss: Mapped[Decimal] = mapped_column(ExactNumeric(), default=Decimal("0.02"))
+    max_loss: Mapped[Decimal] = mapped_column(ExactNumeric(), default=Decimal("0.10"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
@@ -429,3 +434,18 @@ class BotDailyMarkRow(Base):
     allocation: Mapped[Decimal] = mapped_column(ExactNumeric())
     unrealized_pnl: Mapped[Decimal | None] = mapped_column(ExactNumeric())
     marked_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class BotLossStateRow(Base):
+    """What a bot's loss limits are measured against (spec 015), stored so that a restart never
+    forgets a loss. One row per bot, keyed by name."""
+
+    __tablename__ = "bot_loss_states"
+
+    bot_id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    day: Mapped[date]
+    day_start_pnl: Mapped[Decimal] = mapped_column(ExactNumeric())
+    peak_pnl: Mapped[Decimal] = mapped_column(ExactNumeric())
+    last_pnl: Mapped[Decimal] = mapped_column(ExactNumeric())
+    day_stopped: Mapped[bool]
+    halted: Mapped[bool]

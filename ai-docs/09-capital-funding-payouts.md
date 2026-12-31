@@ -66,6 +66,8 @@ The app **guides and tracks** deposits. It can't pull money from your bank. IBKR
 4. **Approve:** new money lands in the **vault**. You choose how much goes into trading capital (a sensitive action: re-authentication + alert).
 5. **Record:** every deposit, withdrawal and sweep is logged.
 
+**Opening balance (spec 014):** on the first start, cash already in the account is booked to the vault once, like any other deposit. Nothing is booked if the account already has fills or positions the ledger can't explain. Move money into trading capital on `/capital`; until then no bot can trade.
+
 ## 6. Dashboard: "Capital & payouts" page
 - Trading capital vs vault vs paid out, per venue and in total.
 - **Real performance:** profit excluding money you added (time-weighted return), so deposits never look like profit.

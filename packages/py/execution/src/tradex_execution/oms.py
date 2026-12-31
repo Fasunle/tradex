@@ -10,6 +10,10 @@
 - **Protective stops:** bracket legs on venues that support them; otherwise a stop-limit placed
   by the OMS as soon as the entry stops filling. A filled entry without a stop is reported
   (``unprotected``) on every sync until it has one.
+- **One sell at a time:** an exit first cancels the bot's other sells of the instrument (its
+  resting stop, an older exit) and sells only what's left. Otherwise the broker refuses it, or the
+  stop could later sell shares the bot no longer holds. If that can't be confirmed, the exit isn't
+  sent and whatever protects the position stays.
 - **Fail closed:** an order whose outcome stays unknown is kept as ``submitted`` and re-checked
   on every sync; it's only given up (reservation released) once the broker says it doesn't exist.
 """
@@ -156,9 +160,14 @@ class OrderManager:
                 if request.reservation_id is not None:
                     self._gate.release(request.reservation_id)
                 raise DuplicateOrderError(f"{request.bot_id} already has an entry on {request.ref}")
+            problem = None
+            if request.role is OrderRole.EXIT:
+                request, problem = self._free_shares(request)
             now = self._clock.now()
             order = Order(request, OrderStatus.NEW, now, now)
             self._store.put(order)
+            if problem is not None:
+                return self._finish(order, OrderStatus.REJECTED, f"not sent: {problem}")
             if self._limiter is not None:
                 try:
                     self._limiter.acquire(self._max_wait)
@@ -172,6 +181,57 @@ class OrderManager:
             and o.request.bot_id == request.bot_id
             and o.request.ref == request.ref
             for o in self._store.open_orders()
+        )
+
+    def _working_sells(self, request: OrderRequest) -> list[Order]:
+        return [
+            o
+            for o in self._store.open_orders()
+            if o.request.side is Side.SELL
+            and o.request.bot_id == request.bot_id
+            and o.request.ref == request.ref
+        ]
+
+    def _free_shares(self, request: OrderRequest) -> tuple[OrderRequest, str | None]:
+        """Cancel the other sells of this position. Returns the exit for what's left, and why it
+        can't be sent (None if it can)."""
+        others = [o.client_order_id for o in self._working_sells(request)]
+        if not others:
+            return request, None
+        for cid in others:
+            self.cancel(cid)
+        for attempt in range(self._attempts):  # brokers cancel asynchronously
+            if attempt:
+                self._sleep(self._backoff * 2 ** (attempt - 1))
+            self.sync()
+            if not self._working_sells(request):
+                break
+        else:
+            return request, "another sell order is still working"
+        if not all(self._fills_known(cid) for cid in others):
+            return request, "waiting for the fills of a cancelled sell order"
+        left = min(request.quantity, self._held(request.bot_id, request.ref))
+        if left <= 0:
+            return request, "nothing left to sell"
+        return replace(request, quantity=left), None
+
+    def _fills_known(self, cid: str) -> bool:
+        """True if we've booked every fill the broker counts for this order."""
+        order, (found, _) = self._store.get(cid), self._query(cid)
+        return (
+            order is not None
+            and found is not None
+            and found.filled_quantity <= (order.filled_quantity)
+        )
+
+    def _held(self, bot_id: str, ref: InstrumentRef) -> Decimal:
+        return sum(
+            (
+                o.filled_quantity if o.request.side is Side.BUY else -o.filled_quantity
+                for o in self._store.orders()
+                if o.request.bot_id == bot_id and o.request.ref == ref
+            ),
+            Decimal(0),
         )
 
     def _send(self, order: Order) -> Order:

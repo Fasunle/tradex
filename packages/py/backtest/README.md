@@ -30,3 +30,6 @@ Default costs (conservative): stocks 5 bps slippage, no commission; crypto 10 bp
 
 ## Walk-forward validation
 `walk_forward(factory, grid, series, config, wf=WalkForwardConfig(train_days=730, test_days=182), sizer_factory=...)` tunes every grid combination on each train window, runs the best one on the next unseen test window and stitches the test windows into one out-of-sample account (each fold starts at the previous fold's final equity). Judge strategies on `result.metrics` (out of sample), never on a full-history sweep. `heatmap(rows, x, y)` averages the objective over the other parameters and folds; `neighbour_ratio` near 100% means a plateau, far below means the best cell is luck. CLI: `pnpm walkforward --strategy trend_rotation --benchmark BTC/USD --out report.md`.
+
+## Loss limits (spec 015)
+`BacktestConfig(limits=LossLimits())` applies a bot's own stop, risk per trade, daily and maximum loss. The CLI does so by default. The bot's allocation is its highest equity so far. After the maximum loss it stays halted, because nobody resumes a backtest; the result's assumptions say when.

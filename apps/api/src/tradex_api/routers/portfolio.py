@@ -23,6 +23,7 @@ from tradex_api.schemas import (
     PositionOut,
 )
 from tradex_db.equity_store import SqlEquityStore
+from tradex_db.paper_test import TEST_BOT
 
 STATE_KEY = "state"  # the engine's snapshot key (tradex_engine.runtime.STATE_KEY)
 
@@ -155,8 +156,9 @@ def fills(ctx: Ctx, bot_id: BotIdQuery = None, limit: Limit = 100) -> list[FillO
 
 @router.get("/analytics/bots", response_model=list[BotAnalyticsOut])
 def bot_analytics(ctx: Ctx) -> list[BotAnalyticsOut]:
-    """Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown."""
-    return queries.bot_analytics(queries.all_fills(ctx.db))
+    """Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown. Without
+    test trades (spec 016): they say nothing about a strategy."""
+    return queries.bot_analytics([f for f in queries.all_fills(ctx.db) if f.bot_id != TEST_BOT])
 
 
 __all__ = ["STATE_KEY", "router"]

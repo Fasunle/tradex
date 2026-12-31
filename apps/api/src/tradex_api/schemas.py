@@ -95,6 +95,26 @@ class CommandOut(BaseModel):
     replayed: bool = False
 
 
+class LossLimitsOut(BaseModel):
+    """How much a bot may lose, as fractions (spec 015)."""
+
+    stop_loss: Decimal  # price drop from the entry
+    risk_per_trade: Decimal  # of the allocation
+    daily_loss: Decimal  # of the allocation
+    max_loss: Decimal  # of the allocation, from its highest value
+
+
+class BotLossesOut(BaseModel):
+    """What a bot has lost against its limits, in money, as of the engine's last check."""
+
+    today: Decimal
+    today_limit: Decimal
+    from_peak: Decimal
+    from_peak_limit: Decimal
+    halted: bool  # hit its maximum loss; needs a resume with a reason
+    blocked: str | None  # why it can't open positions
+
+
 class BotOut(BaseModel):
     id: str
     strategy: str
@@ -110,12 +130,40 @@ class BotOut(BaseModel):
     allocation_used: Decimal  # cost of the bot's open positions
     unrealized_pnl: Decimal | None  # None when it holds nothing (or a price is missing)
     realized_pnl: Decimal  # from its fills, average cost, net of fees
+    limits: LossLimitsOut
+    losses: BotLossesOut | None  # None until the engine has checked it
+
+
+class TestTradeStepOut(BaseModel):
+    at: datetime
+    text: str
+    ok: bool
+
+
+class TestTradeOut(BaseModel):
+    """The bot's current or last test trade (spec 016)."""
+
+    symbol: str
+    stage: Literal["approval", "buying", "protecting", "selling", "done", "failed", "stuck"]
+    proposal_id: str
+    started_at: datetime
+    steps: list[TestTradeStepOut]
+
+
+class MarketCheckOut(BaseModel):
+    """What the bot's last "Run now" found (spec 016)."""
+
+    at: datetime
+    prices_to: datetime | None  # start of the newest daily bar it used
+    checked: dict[str, str]  # symbol → what happened, in plain words
 
 
 class BotDetailOut(BotOut):
     positions: list[PositionOut]
     recent_orders: list[OrderOut]
     recent_commands: list[CommandOut]
+    test_trade: TestTradeOut | None
+    last_check: MarketCheckOut | None
 
 
 class ResearchSummaryOut(BaseModel):

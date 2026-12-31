@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 from tradex_capital.book import Approval, CapitalBook
 from tradex_execution.broker import BrokerUnavailableError
 from tradex_execution.reconcile import Reconciler, compare_positions
-from tradex_execution.testing import T0, Rig
+from tradex_execution.testing import T0, Rig, make_rig
 
 D = Decimal
 
@@ -79,12 +79,67 @@ def test_withdrawal_bigger_than_the_vault_lowers_capital_and_alerts(rig: Rig) ->
 
 def test_withdrawal_bigger_than_everything_halts(rig: Rig) -> None:
     book = CapitalBook("sim", "USD")
+    book.deposit(D(10), T0)  # our books hold less than the broker
     rec = make(rig, book)
     rec.run()
     rig.broker.deposit(D(-50))
     report = rec.run()
     assert report.halted
     assert rig.gate.halts[0].startswith("capital ledger refused the withdrawal")
+
+
+def test_first_run_books_the_broker_cash_to_the_vault_once(rig: Rig) -> None:
+    book = CapitalBook("sim", "USD")
+    report = make(rig, book).run()
+    assert book.balances().vault.amount == D(100_000)
+    assert book.trading_capital == 0  # you decide how much the bots may use
+    assert report.notes == ("opening balance of 100000 booked", "cash baseline set")
+    assert report.transfer is None
+    assert [g.memo for g in book.ledger] == ["opening balance"]
+    assert ("opening_balance", {"amount": "100000"}) in rig.events.events
+    # not an external transfer: the equity history would read it as new money
+    assert "external_transfer" not in rig.events.kinds()
+
+
+def test_opening_balance_is_not_booked_over_existing_trades(rig: Rig) -> None:
+    rig.oms.submit(rig.entry())
+    rig.broker.set_price("AAPL", D(100))
+    rig.oms.sync()
+    book = CapitalBook("sim", "USD")
+    report = make(rig, book).run()
+    assert len(book.ledger) == 0
+    detail = "opening balance not booked: the ledger is empty but there are trades"
+    assert ("opening_balance_skipped", {"detail": detail}) in rig.events.events
+    assert report.notes[0] == detail
+
+
+def test_opening_balance_is_not_booked_over_unknown_positions(rig: Rig) -> None:
+    rig.broker.force_position("AAPL", D(3))
+    book = CapitalBook("sim", "USD")
+    report = make(rig, book).run()
+    assert report.halted
+    assert len(book.ledger) == 0
+
+
+def test_an_empty_account_has_no_opening_balance(rig: Rig) -> None:
+    rig.broker.deposit(D(-100_000))
+    book = CapitalBook("sim", "USD")
+    assert make(rig, book).run().notes == ("cash baseline set",)
+    assert len(book.ledger) == 0
+
+
+@given(
+    cash=st.decimals(min_value="0.01", max_value=10_000_000, places=2),
+    restarts=st.integers(min_value=1, max_value=5),
+)
+def test_restarts_never_book_the_opening_balance_twice(cash: Decimal, restarts: int) -> None:
+    rig = make_rig(cash)
+    book = CapitalBook("sim", "USD")
+    for _ in range(restarts):
+        make(rig, book).run()  # a new reconciler has no baseline, like after a restart
+    balances = book.balances()
+    assert balances.vault.amount + balances.trading.amount == cash
+    assert len(book.ledger) == 1
 
 
 def test_without_a_book_transfers_are_only_reported(rig: Rig) -> None:

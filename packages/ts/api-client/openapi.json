@@ -552,6 +552,9 @@
             "title": "Asset Class",
             "type": "string"
           },
+          "limits": {
+            "$ref": "#/components/schemas/LossLimitsIn"
+          },
           "max_positions": {
             "default": 5,
             "maximum": 25.0,
@@ -622,6 +625,29 @@
             "title": "Id",
             "type": "string"
           },
+          "last_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LossLimitsOut"
+          },
+          "losses": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotLossesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "max_open_positions": {
             "title": "Max Open Positions",
             "type": "integer"
@@ -668,6 +694,16 @@
             "title": "Strategy",
             "type": "string"
           },
+          "test_trade": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestTradeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "unrealized_pnl": {
             "anyOf": [
               {
@@ -695,9 +731,13 @@
           "allocation_used",
           "unrealized_pnl",
           "realized_pnl",
+          "limits",
+          "losses",
           "positions",
           "recent_orders",
-          "recent_commands"
+          "recent_commands",
+          "test_trade",
+          "last_check"
         ],
         "title": "BotDetailOut",
         "type": "object"
@@ -849,6 +889,52 @@
         "title": "BotHealthOut",
         "type": "object"
       },
+      "BotLossesOut": {
+        "description": "What a bot has lost against its limits, in money, as of the engine's last check.",
+        "properties": {
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "from_peak": {
+            "title": "From Peak",
+            "type": "string"
+          },
+          "from_peak_limit": {
+            "title": "From Peak Limit",
+            "type": "string"
+          },
+          "halted": {
+            "title": "Halted",
+            "type": "boolean"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string"
+          },
+          "today_limit": {
+            "title": "Today Limit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "today_limit",
+          "from_peak",
+          "from_peak_limit",
+          "halted",
+          "blocked"
+        ],
+        "title": "BotLossesOut",
+        "type": "object"
+      },
       "BotOut": {
         "properties": {
           "allocation": {
@@ -885,6 +971,19 @@
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LossLimitsOut"
+          },
+          "losses": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotLossesOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "max_open_positions": {
             "title": "Max Open Positions",
@@ -937,7 +1036,9 @@
           "open_positions",
           "allocation_used",
           "unrealized_pnl",
-          "realized_pnl"
+          "realized_pnl",
+          "limits",
+          "losses"
         ],
         "title": "BotOut",
         "type": "object"
@@ -972,6 +1073,16 @@
               }
             ],
             "title": "Autonomy"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LossLimitsIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "params": {
             "anyOf": [
@@ -2101,6 +2212,136 @@
         "title": "LoginIn",
         "type": "object"
       },
+      "LossLimitsIn": {
+        "description": "How much the bot may lose, as fractions (0.01 = 1%). Always all four.",
+        "properties": {
+          "daily_loss": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 0.05,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Daily Loss"
+          },
+          "max_loss": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 0.3,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Max Loss"
+          },
+          "risk_per_trade": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 0.02,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Risk Per Trade"
+          },
+          "stop_loss": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Stop Loss"
+          }
+        },
+        "required": [
+          "stop_loss",
+          "risk_per_trade",
+          "daily_loss",
+          "max_loss"
+        ],
+        "title": "LossLimitsIn",
+        "type": "object"
+      },
+      "LossLimitsOut": {
+        "description": "How much a bot may lose, as fractions (spec 015).",
+        "properties": {
+          "daily_loss": {
+            "title": "Daily Loss",
+            "type": "string"
+          },
+          "max_loss": {
+            "title": "Max Loss",
+            "type": "string"
+          },
+          "risk_per_trade": {
+            "title": "Risk Per Trade",
+            "type": "string"
+          },
+          "stop_loss": {
+            "title": "Stop Loss",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stop_loss",
+          "risk_per_trade",
+          "daily_loss",
+          "max_loss"
+        ],
+        "title": "LossLimitsOut",
+        "type": "object"
+      },
+      "MarketCheckOut": {
+        "description": "What the bot's last \"Run now\" found (spec 016).",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "checked": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Checked",
+            "type": "object"
+          },
+          "prices_to": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prices To"
+          }
+        },
+        "required": [
+          "at",
+          "prices_to",
+          "checked"
+        ],
+        "title": "MarketCheckOut",
+        "type": "object"
+      },
       "MarketHealthOut": {
         "properties": {
           "asset_class": {
@@ -3154,6 +3395,77 @@
         "title": "SourceOut",
         "type": "object"
       },
+      "TestTradeOut": {
+        "description": "The bot's current or last test trade (spec 016).",
+        "properties": {
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "approval",
+              "buying",
+              "protecting",
+              "selling",
+              "done",
+              "failed",
+              "stuck"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TestTradeStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "stage",
+          "proposal_id",
+          "started_at",
+          "steps"
+        ],
+        "title": "TestTradeOut",
+        "type": "object"
+      },
+      "TestTradeStepOut": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "text",
+          "ok"
+        ],
+        "title": "TestTradeStepOut",
+        "type": "object"
+      },
       "TradeStatsOut": {
         "properties": {
           "average_hold_hours": {
@@ -3511,7 +3823,7 @@
     },
     "/analytics/bots": {
       "get": {
-        "description": "Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown.",
+        "description": "Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown. Without\ntest trades (spec 016): they say nothing about a strategy.",
         "operationId": "bot_analytics_analytics_bots_get",
         "responses": {
           "200": {
@@ -3908,7 +4220,7 @@
         ]
       },
       "post": {
-        "description": "Create a bot: paused, autonomy L1. A non-zero allocation needs re-authentication.",
+        "description": "Create a bot: paused, autonomy L1. A non-zero allocation, or a loss limit above\nits default, needs re-authentication.",
         "operationId": "create_bot_bots_post",
         "parameters": [
           {
@@ -4157,7 +4469,7 @@
         ]
       },
       "patch": {
-        "description": "Change params, autonomy or allocation. Raising autonomy/allocation needs re-auth.",
+        "description": "Change params, autonomy, allocation or loss limits. Anything that raises risk needs\nre-authentication.",
         "operationId": "update_bot_bots__bot_id__patch",
         "parameters": [
           {
@@ -4443,7 +4755,7 @@
     },
     "/bots/{bot_id}/resume": {
       "post": {
-        "description": "Resume a paused (or crashed) bot.",
+        "description": "Resume a paused or crashed bot. One halted by its maximum loss needs a reason.",
         "operationId": "resume_bot_bots__bot_id__resume_post",
         "parameters": [
           {
@@ -4545,6 +4857,190 @@
           }
         },
         "summary": "Resume Bot",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
+    "/bots/{bot_id}/run": {
+      "post": {
+        "description": "Run the bot's normal market check now. The result says why it did or didn't trade.",
+        "operationId": "run_bot_bots__bot_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_.\\-]{1,80}$",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unique per command (e.g. a UUID); a replay returns the first command.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "Unique per command (e.g. a UUID); a replay returns the first command.",
+              "maxLength": 64,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9_.:\\-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Reauth-TOTP",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 6,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Reauth-Totp"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Bot",
+        "tags": [
+          "bots"
+        ]
+      }
+    },
+    "/bots/{bot_id}/test-trade": {
+      "post": {
+        "description": "Start a small test trade (paper money only): it waits for your approval, buys, checks the\nstop loss and sells. Its progress is ``test_trade`` on the bot.",
+        "operationId": "start_test_trade_bots__bot_id__test_trade_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_.\\-]{1,80}$",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Unique per command (e.g. a UUID); a replay returns the first command.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "description": "Unique per command (e.g. a UUID); a replay returns the first command.",
+              "maxLength": 64,
+              "minLength": 8,
+              "pattern": "^[A-Za-z0-9_.:\\-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Reauth-TOTP",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 6,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Reauth-Totp"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Test Trade",
         "tags": [
           "bots"
         ]

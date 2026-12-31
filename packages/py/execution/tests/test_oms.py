@@ -3,12 +3,13 @@ from decimal import Decimal
 
 import pytest
 
+from tradex_core.market import InstrumentRef
 from tradex_execution.broker import BrokerUnavailableError, OrderRejectedError
-from tradex_execution.model import Fill, OrderRole, OrderStatus
+from tradex_execution.model import Fill, Order, OrderRole, OrderStatus
 from tradex_execution.oms import UNKNOWN_GRACE, DuplicateOrderError, OrderManager
 from tradex_execution.orders import bracket_leg_id
 from tradex_execution.ratelimit import TokenBucket
-from tradex_execution.testing import COIN, Rig
+from tradex_execution.testing import COIN, STOCK, Rig
 
 D = Decimal
 
@@ -260,3 +261,99 @@ def test_cancel_during_a_broker_outage_is_counted_not_raised(rig: Rig) -> None:
     assert rig.store.get(req.client_order_id).is_open  # type: ignore[union-attr]
     assert rig.oms.cancel(req.client_order_id) is True
     assert rig.gate.released == ["r1"]
+
+
+# ------------------------------------------------------------------ exits and resting stops
+
+
+def _held(rig: Rig, *, ref: InstrumentRef = STOCK, stop: str = "95") -> str:
+    """A filled entry of 10 with its protective stop working. Returns the entry's id."""
+    order = rig.oms.submit(rig.entry(ref=ref, stop=stop))
+    rig.broker.set_price(ref.symbol, D(100))
+    rig.oms.sync()
+    rig.oms.sync()
+    return order.client_order_id
+
+
+def _working_stops(rig: Rig) -> list[Order]:
+    return [o for o in rig.store.open_orders() if o.request.role is OrderRole.STOP]
+
+
+@pytest.mark.parametrize("ref", [STOCK, COIN])
+def test_an_exit_cancels_the_resting_stop_so_it_can_never_sell_twice(
+    rig: Rig, ref: InstrumentRef
+) -> None:
+    _held(rig, ref=ref)
+    assert len(_working_stops(rig)) == 1
+    order = rig.oms.submit(rig.exit("10", ref=ref))
+    assert order.status is not OrderStatus.REJECTED
+    assert _working_stops(rig) == []
+    rig.broker.set_price(ref.symbol, D(100))
+    rig.broker.set_price(ref.symbol, D(94))  # through the old stop
+    rig.broker.set_price(ref.symbol, D(96))
+    rig.oms.sync()
+    assert rig.oms.positions() == {}
+    assert rig.broker.positions() == {}
+
+
+def test_an_exit_replaces_an_older_working_exit(rig: Rig) -> None:
+    _held(rig)
+    first = rig.oms.submit(rig.exit("10", limit="120", key="x1"))
+    second = rig.oms.submit(rig.exit("10", limit="99", key="x2"))
+    old = rig.store.get(first.client_order_id)
+    assert old is not None
+    assert old.status is OrderStatus.CANCELED
+    assert second.is_open
+
+
+def test_an_exit_is_refused_while_the_stop_cannot_be_cancelled(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _held(rig)
+    monkeypatch.setattr(rig.broker, "cancel", lambda _cid: None)  # accepted, never done
+    order = rig.oms.submit(rig.exit("10"))
+    assert order.status is OrderStatus.REJECTED
+    assert order.detail == "not sent: another sell order is still working"
+    assert len(_working_stops(rig)) == 1  # still protected
+    assert rig.slept == [1.0, 2.0]
+
+
+def test_an_exit_waits_for_a_slow_cancel(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    _held(rig)
+    real = rig.broker.cancel
+    asked: list[str] = []
+    monkeypatch.setattr(rig.broker, "cancel", asked.append)
+    monkeypatch.setattr(rig.oms, "_sleep", lambda _s: real(asked[0]))
+    assert rig.oms.submit(rig.exit("10")).is_open
+    assert _working_stops(rig) == []
+
+
+def test_an_exit_sells_only_what_a_partly_filled_stop_left(rig: Rig) -> None:
+    _held(rig)
+    rig.broker.max_fill = D(4)
+    rig.broker.set_price("AAPL", D(95))  # the stop sells 4 of 10
+    rig.broker.max_fill = None
+    order = rig.oms.submit(rig.exit("10", limit="90"))
+    assert order.request.quantity == 6
+
+
+def test_an_exit_is_refused_when_the_stop_already_sold_everything(rig: Rig) -> None:
+    _held(rig)
+    rig.broker.set_price("AAPL", D(95))
+    order = rig.oms.submit(rig.exit("10"))
+    assert order.status is OrderStatus.REJECTED
+    assert order.detail == "not sent: nothing left to sell"
+    assert rig.oms.positions() == {}
+
+
+def test_an_exit_is_refused_until_the_cancelled_stops_fills_are_known(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _held(rig)
+    rig.broker.max_fill = D(4)
+    rig.broker.set_price("AAPL", D(95))
+    rig.broker.max_fill = None
+    monkeypatch.setattr(rig.broker, "fills", lambda _since: [])  # the feed lags
+    order = rig.oms.submit(rig.exit("10", limit="90"))
+    assert order.status is OrderStatus.REJECTED
+    assert order.detail == "not sent: waiting for the fills of a cancelled sell order"

@@ -1,5 +1,6 @@
 "use client";
 
+import { botLabel } from "@/lib/format";
 import { type LiveEvent, matches } from "@/lib/live";
 
 import { useLive } from "./live-provider";
@@ -48,7 +49,7 @@ export function EventFeed({ botId, limit = 50 }: EventFeedProps) {
                 {e.at.slice(11, 19)}
               </time>
               <span className="font-medium">{humanize(e.kind)}</span>
-              {e.bot_id && !botId ? <span className="text-zinc-400">{e.bot_id}</span> : null}
+              {e.bot_id && !botId ? <span className="text-zinc-400">{botLabel(e.bot_id)}</span> : null}
               <span className="text-zinc-400">{summarize(e)}</span>
             </li>
           ))}

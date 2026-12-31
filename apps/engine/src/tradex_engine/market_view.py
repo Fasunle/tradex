@@ -84,6 +84,10 @@ class StoreMarketView:
         self._equity = EquityTracker()
         self._regime = RegimeModel()
 
+    def set_universe(self, universe: Mapping[str, Sequence[InstrumentRef]]) -> None:
+        """After bots were added or removed: what each one trades."""
+        self._universe = universe
+
     def _series(self, ref: InstrumentRef, as_of: datetime) -> PriceSeries | None:
         try:
             rows = self._bars.read_bars(ref, self._timeframe, as_of - LOOKBACK, as_of)
@@ -109,12 +113,19 @@ class StoreMarketView:
             )
         return MarketContext(as_of, series, regime)
 
-    def price(self, ref: InstrumentRef) -> tuple[Decimal, datetime] | None:
+    def live_price(self, ref: InstrumentRef) -> tuple[Decimal, datetime] | None:
+        """The feed's latest trade, or None if the feed fails (any failure)."""
         try:
             return self._prices.latest_price(ref)
-        # Any feed failure falls back to the last close; the risk engine judges its age.
         except Exception as exc:
             log.warning("price_feed_failed", extra={"symbol": ref.symbol, "error": str(exc)})
+            return None
+
+    def price(self, ref: InstrumentRef) -> tuple[Decimal, datetime] | None:
+        """The live price, else the last close; the risk engine judges its age."""
+        live = self.live_price(ref)
+        if live is not None:
+            return live
         series = self._series(ref, self._clock.now())
         if series is None:
             return None

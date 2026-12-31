@@ -1,8 +1,10 @@
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
+from tradex_core.market import InstrumentRef
 from tradex_core.settings import TradingMode
 from tradex_execution.model import OrderRole, OrderStatus
 from tradex_orchestrator.approvals import ProposalStatus
@@ -11,7 +13,8 @@ from tradex_orchestrator.cycle import BotRun
 from tradex_orchestrator.fusion import ReportVerdict
 from tradex_orchestrator.snapshot import EquityMarks, snapshot
 from tradex_orchestrator.testing import COIN, STOCK, PaperWorld, ScriptedStrategy, report, signal
-from tradex_quant.strategy import Direction
+from tradex_quant.strategy import Direction, MarketContext
+from tradex_quant.testing import close_series
 from tradex_risk.engine import RiskEngine
 from tradex_risk.gate import RiskGate
 from tradex_risk.limits import PRESETS, RiskLevel
@@ -241,3 +244,60 @@ def test_the_oms_duplicate_guard_is_the_last_line_of_defence() -> None:
     assert "already has an entry" in out.rejected[0]
     assert fresh.reservations() == ()  # the refused entry's reservation was released
     assert w.broker.submit_calls == 1
+
+
+def test_a_loss_limit_rejects_one_bots_waiting_proposals() -> None:
+    """Spec 015: only that bot's, and their reservations are freed."""
+    w = PaperWorld()
+    queued = w.cycle.run(w.bot(Autonomy.L1, signal(), signal(COIN, stop="48000"))).queued
+    other = replace(w.queue.pending()[0], id="other", bot_id="b2")
+    w.approvals.put(other)
+    done = w.queue.reject_for_bot("b1", "daily loss limit reached")
+    assert sorted(p.id for p in done) == sorted(queued)
+    assert {(p.status, p.decided_by, p.detail) for p in done} == {
+        (ProposalStatus.REJECTED, None, "daily loss limit reached")
+    }
+    assert [p.id for p in w.queue.pending()] == ["other"]
+    assert w.gate.reservations() == ()
+
+
+def test_the_result_says_what_happened_to_each_instrument() -> None:
+    """Shown by "Run now" (spec 016)."""
+
+    def checked(w: PaperWorld, autonomy: Autonomy, **kw: object) -> str:
+        return w.cycle.run(w.bot(autonomy, replace(signal(), **kw))).checked["AAPL"]  # type: ignore[arg-type]
+
+    assert checked(PaperWorld(), Autonomy.L1) == "wants to buy: waiting for your approval"
+    assert checked(PaperWorld(), Autonomy.L0) == ("signal only: this bot doesn't send orders (L0)")
+    w = PaperWorld()
+    assert checked(w, Autonomy.L2).startswith("buy order sent for ")
+    assert checked(w, Autonomy.L2).startswith("not sent: ")  # one is already working
+    w = PaperWorld()
+    w.broker.reject_symbols.add("AAPL")
+    assert checked(w, Autonomy.L2).startswith("buy order refused: broker rejected")
+    w = PaperWorld()
+    w.reports.reports["AAPL"] = report(verdict=ReportVerdict.AVOID)
+    assert checked(w, Autonomy.L1) == "wants to buy, but research says no"
+    no_stop = checked(PaperWorld(), Autonomy.L1, stop_hint=None)
+    assert no_stop == "wants to buy, but has no stop loss level"
+    flat = PaperWorld()
+    result = flat.cycle.run(flat.bot(Autonomy.L1, replace(signal(), direction=Direction.FLAT)))
+    assert result.checked == {}  # nothing to sell isn't news; the strategy explains the rest
+    assert result.prices_to is None
+
+
+def test_an_instrument_without_a_signal_gets_the_strategys_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Explained(ScriptedStrategy):
+        def explain(self, ctx: MarketContext) -> dict[InstrumentRef, str]:
+            return {STOCK: "too calm"}
+
+    series = {STOCK: close_series([1.0, 2.0], "AAPL"), COIN: close_series([1.0], "BTC/USD")}
+    w = PaperWorld()
+    monkeypatch.setattr(w.view, "context", lambda _bot, at: MarketContext(at, series))
+    result = w.cycle.run(BotRun("b1", Explained(), Autonomy.L1))
+    assert result.checked == {STOCK.symbol: "too calm", COIN.symbol: "no signal"}
+    assert result.prices_to == series[STOCK].bars[-1].ts  # the newest of them
+    plain = w.cycle.run(w.bot(Autonomy.L1))
+    assert plain.checked == {STOCK.symbol: "no signal", COIN.symbol: "no signal"}

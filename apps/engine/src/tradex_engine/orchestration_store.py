@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 
 from sqlalchemy import Engine, delete, exists, or_, select
@@ -11,12 +11,21 @@ from sqlalchemy.orm import Session
 from tradex_core.clock import Clock
 from tradex_core.market import AssetClass, InstrumentRef
 from tradex_db.models import Bot as BotRow
-from tradex_db.models import BotDailyMarkRow, BotStatus, CapitalLedgerEntry, OrderRow, ProposalRow
+from tradex_db.models import (
+    BotDailyMarkRow,
+    BotLossStateRow,
+    BotStatus,
+    CapitalLedgerEntry,
+    OrderRow,
+    ProposalRow,
+)
 from tradex_db.research_store import SqlResearchStore, StoredReport
 from tradex_orchestrator.approvals import PendingProposal, ProposalStatus
 from tradex_orchestrator.autonomy import Autonomy
 from tradex_orchestrator.fusion import MAX_REPORT_AGE, ReportVerdict, ReportView
 from tradex_risk.bots import Bot
+from tradex_risk.limits import LOSS_CEILINGS, LossLimits
+from tradex_risk.loss_state import LossState
 
 _ZERO = Decimal(0)
 _AUTONOMY = {0: Autonomy.L0, 1: Autonomy.L1, 2: Autonomy.L2}  # L3 is not supported in v1
@@ -122,6 +131,39 @@ class BotConfig:
     params: dict[str, object]
 
 
+def loss_limits(row: BotRow) -> LossLimits:
+    return LossLimits(**{name: getattr(row, name) for name in LOSS_CEILINGS})
+
+
+class SqlLossStore:
+    """Each bot's P&L marks and tripped limits (spec 015)."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def get(self, bot_id: str) -> LossState | None:
+        with Session(self._engine) as session:
+            row = session.get(BotLossStateRow, bot_id)
+            if row is None:
+                return None
+            return LossState(
+                row.day,
+                row.day_start_pnl,
+                row.peak_pnl,
+                row.last_pnl,
+                day_stopped=row.day_stopped,
+                halted=row.halted,
+            )
+
+    def put(self, bot_id: str, state: LossState) -> None:
+        with Session(self._engine) as session, session.begin():
+            session.merge(BotLossStateRow(bot_id=bot_id, **asdict(state)))
+
+    def delete(self, bot_id: str) -> None:
+        with Session(self._engine) as session, session.begin():
+            session.execute(delete(BotLossStateRow).where(BotLossStateRow.bot_id == bot_id))
+
+
 def load_bots(engine: Engine) -> list[BotConfig]:
     """Running and paused bots (halted ones stay off until you resume them; deleted ones are
     gone for good)."""
@@ -140,6 +182,7 @@ def load_bots(engine: Engine) -> list[BotConfig]:
                         row.allocation,
                         row.max_open_positions,
                         paused=row.status is BotStatus.PAUSED,
+                        limits=loss_limits(row),
                     ),
                     row.strategy,
                     autonomy,
@@ -158,7 +201,7 @@ def bot_row(engine: Engine, name: str) -> BotRow | None:
 
 
 def update_bot(engine: Engine, name: str, **values: object) -> None:
-    """Update one bot row by name (status, autonomy_level, allocation, params)."""
+    """Update one bot row by name (status, autonomy_level, allocation, params, limits)."""
     with Session(engine) as session, session.begin():
         row = session.scalars(select(BotRow).where(BotRow.name == name)).one()
         for key, value in values.items():
@@ -198,10 +241,12 @@ __all__ = [
     "BotConfig",
     "DbReportSource",
     "SqlApprovalStore",
+    "SqlLossStore",
     "bot_has_history",
     "bot_row",
     "insert_bot",
     "load_bots",
+    "loss_limits",
     "remove_bot_row",
     "report_view",
     "update_bot",

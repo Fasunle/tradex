@@ -3,9 +3,9 @@
 No I/O and no state; the gate (``gate.py``) adds serialization and reservations. The same
 function runs in backtests, paper and live (CLAUDE.md: only adapters change).
 
-Entry size = the minimum of eight limits (doc 04 §3, spec 004), times the drawdown-cut
-multiplier, rounded **down** to the lot step. Exits are always approved for up to the held
-quantity: they only reduce risk.
+Entry size = the minimum of the limits in ``_limits`` (doc 04 §3, specs 004 and 015), times
+the drawdown-cut multiplier, rounded **down** to the lot step. Exits are always approved for up to
+the held quantity: they only reduce risk.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ class RiskEngine:
         exp = exposure or exposure_of(portfolio.holdings)
         if proposal.intent is Intent.EXIT:
             return self._exit(proposal, portfolio, breakers)
-        stop = self._stop(proposal, market)
+        stop = self._stop(proposal, market, bot)
         checks = self._checks(
             proposal,
             portfolio,
@@ -221,11 +221,16 @@ class RiskEngine:
         return tuple(out)
 
     @staticmethod
-    def _stop(p: Proposal, m: MarketInfo) -> Decimal | None:
-        if p.stop is None:
+    def _stop(p: Proposal, m: MarketInfo, bot: Bot | None) -> Decimal | None:
+        """The stop closest to the entry: the strategy's or the bot's own stop-loss."""
+        levels = [p.stop] if p.stop is not None else []
+        if bot is not None and bot.limits is not None:
+            levels.append(p.entry_price * (1 - bot.limits.stop_loss))
+        if not levels:
             return None
+        level = max(levels)
         tick = m.spec.tick_size if m.spec is not None else None
-        stop = round_stop_price(p.stop, tick, PositionSide.LONG) if tick else p.stop
+        stop = round_stop_price(level, tick, PositionSide.LONG) if tick else level
         return stop if stop < p.entry_price else None
 
     # -- sizing ------------------------------------------------------------------------------
@@ -261,7 +266,13 @@ class RiskEngine:
             capital * Decimal(str(vol_budget / vol)) if vol > 0 else capital * prof.max_gross
         )
         adv = m.avg_dollar_volume or _ZERO
+        own_risk = (
+            {"bot_risk": bot.allocation * bot.limits.risk_per_trade / (price - stop)}
+            if bot.limits is not None
+            else {}
+        )
         return {
+            **own_risk,
             "risk_per_trade": capital * rpt / (price - stop),
             "volatility": qty(vol_notional),
             "position": qty(_room(capital * prof.max_position, held_ref)),

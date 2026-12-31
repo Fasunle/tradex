@@ -53,6 +53,7 @@ class RiskGate:
         self._new_id = id_factory
         self._lock = threading.Lock()
         self._reservations: dict[str, Reservation] = {}
+        self._loss_blocks: dict[str, str | None] = {}  # bot → why it can't enter (None = it can)
 
     @property
     def breakers(self) -> Breakers:
@@ -83,6 +84,7 @@ class RiskGate:
                     proposal, portfolio, market, self._bots.get(proposal.bot_id), status
                 )
             status = self._allocation_guard(portfolio, status)
+            status = self._loss_guard(proposal.bot_id, status)
             decision = self._engine.evaluate(
                 proposal,
                 portfolio,
@@ -163,6 +165,33 @@ class RiskGate:
         nothing and has no working order or pending proposal (spec 013)."""
         with self._lock:
             self._bots.remove(bot_id)
+            self._loss_blocks.pop(bot_id, None)
+
+    def set_loss_block(self, bot_id: str, detail: str | None) -> None:
+        """The loss guard's verdict for a bot (spec 015): why it can't enter, or None."""
+        with self._lock:
+            self._loss_blocks[bot_id] = detail
+
+    def loss_block(self, bot_id: str) -> str | None:
+        """Why the bot's loss limits stop it from entering; None if they don't. A bot with
+        limits that haven't been checked yet is blocked (fail closed)."""
+        with self._lock:
+            return self._loss_block(bot_id)
+
+    def entry_block(self, bot_id: str) -> str | None:
+        """Why an entry approved earlier may not go out now: trading was halted since, or the
+        bot's loss limits stop it. None if it may (spec 016)."""
+        with self._lock:
+            b = self._breakers
+            if b.killed or b.halted or b.reconciliation_halted:
+                return "trading is halted: re-arm it first"
+            return self._loss_block(bot_id)
+
+    def _loss_block(self, bot_id: str) -> str | None:
+        bot = self._bots.get(bot_id)
+        if bot is None or bot.limits is None:
+            return None
+        return self._loss_blocks.get(bot_id, "loss limits not checked yet")
 
     def set_trading_capital(self, capital: Decimal) -> None:
         """New cap after a capital movement. Lowering below the allocations blocks entries."""
@@ -178,6 +207,12 @@ class RiskGate:
             f"bot allocations {self._bots.allocated} exceed trading capital "
             f"{portfolio.trading_capital}; shrink the bots"
         )
+        return replace(status, allow_entries=False, detail=f"{status.detail}; {detail}")
+
+    def _loss_guard(self, bot_id: str, status: BreakerStatus) -> BreakerStatus:
+        detail = self._loss_block(bot_id)
+        if detail is None:
+            return status
         return replace(status, allow_entries=False, detail=f"{status.detail}; {detail}")
 
     def _exposure(self, portfolio: Portfolio) -> Exposure:

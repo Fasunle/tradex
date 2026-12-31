@@ -16,6 +16,12 @@ from tradex_db.commands import ALWAYS_SENSITIVE, CommandKind, CommandStatus
 from tradex_db.models import Bot, BotStatus
 
 BOT = "crypto-mr"
+LIMITS = {
+    "stop_loss": "0.01",
+    "risk_per_trade": "0.005",
+    "daily_loss": "0.02",
+    "max_loss": "0.10",
+}
 
 
 def post(rig: Rig, path: str, key: str, body: Any = None, **headers: str) -> Any:
@@ -61,6 +67,8 @@ def post(rig: Rig, path: str, key: str, body: Any = None, **headers: str) -> Any
             CommandKind.SIMULATED_TRANSFER,
             {"amount": "1000"},
         ),
+        ("/bots/b1/run", None, CommandKind.RUN_BOT, {"bot_id": "b1"}),
+        ("/bots/b1/test-trade", None, CommandKind.TEST_TRADE, {"bot_id": "b1"}),
         (
             "/capital/simulated-withdrawal",
             {"amount": "10.5"},
@@ -179,11 +187,17 @@ def test_create_bot_and_patch_map_to_one_command_each(signed_in: Rig) -> None:
     r = post(signed_in, "/bots", "key-bot-001", body)
     assert r.status_code == 202
     assert r.json()["kind"] == "create_bot"
-    assert r.json()["payload"] == {**body, "max_positions": 5, "params": {}}
+    assert r.json()["payload"] == {
+        **body,
+        "max_positions": 5,
+        "params": {},
+        "limits": LIMITS,
+    }
     cases: list[tuple[dict[str, Any], str, dict[str, Any]]] = [
         ({"params": {"lookback": 20}}, "update_bot_params", {"params": {"lookback": 20}}),
         ({"autonomy": 2}, "set_autonomy", {"level": 2}),
         ({"allocation": "1500.00"}, "set_allocation", {"allocation": "1500.00"}),
+        ({"limits": LIMITS}, "set_loss_limits", {"limits": LIMITS}),
     ]
     for i, (patch, kind, extra) in enumerate(cases):
         r = signed_in.client.patch(
@@ -196,7 +210,16 @@ def test_create_bot_and_patch_map_to_one_command_each(signed_in: Rig) -> None:
 
 @pytest.mark.parametrize(
     "patch",
-    [{}, {"autonomy": 1, "allocation": "5"}, {"autonomy": 3}, {"params": {"x": "y" * 5000}}],
+    [
+        {},
+        {"limits": LIMITS, "autonomy": 1},
+        {"limits": {"stop_loss": "0.01"}},
+        {"limits": {**LIMITS, "stop_loss": "0"}},
+        {"limits": {**LIMITS, "max_loss": "0.31"}},
+        {"autonomy": 1, "allocation": "5"},
+        {"autonomy": 3},
+        {"params": {"x": "y" * 5000}},
+    ],
 )
 def test_patch_must_change_exactly_one_bounded_thing(signed_in: Rig, patch: dict[str, Any]) -> None:
     r = signed_in.client.patch(
@@ -367,3 +390,30 @@ def test_delete_bot_queues_one_command_without_reauth(signed_in: Rig) -> None:
     assert signed_in.client.delete("/bots/bad%20name", headers=headers).status_code == 422
     no_csrf = {k: v for k, v in headers.items() if "csrf" not in k.lower()}
     assert signed_in.client.delete(f"/bots/{BOT}", headers=no_csrf).status_code == 403
+
+
+def test_loosening_a_loss_limit_asks_for_a_code_and_tightening_does_not(signed_in: Rig) -> None:
+    with Session(signed_in.db) as s, s.begin():
+        s.add(
+            Bot(
+                name=BOT,
+                strategy="pullback_mr",
+                asset_class=AssetClass.CRYPTO,
+                allocation=Decimal(0),
+                allocation_currency="USD",
+            )
+        )
+    signed_in.stale_reauth()
+
+    def patch(limits: dict[str, str], key: str, bot: str = BOT) -> int:
+        headers = signed_in.command_headers(key)
+        r = signed_in.client.patch(f"/bots/{bot}", json={"limits": limits}, headers=headers)
+        return int(r.status_code)
+
+    assert patch({**LIMITS, "stop_loss": "0.005"}, "limits-key-1") == 202
+    assert patch({**LIMITS, "daily_loss": "0.021"}, "limits-key-2") == 403
+    assert patch(LIMITS, "limits-key-3", bot="unknown") == 403
+    body = {"name": "n", "strategy": "s", "asset_class": "equity", "allocation": "0"}
+    loose = {**body, "limits": {**LIMITS, "max_loss": "0.2"}}
+    assert post(signed_in, "/bots", "limits-key-4", loose).status_code == 403
+    assert post(signed_in, "/bots", "limits-key-5", body).status_code == 202

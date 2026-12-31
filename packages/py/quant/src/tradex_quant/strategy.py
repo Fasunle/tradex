@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from tradex_core.market import InstrumentRef
 from tradex_quant.regime import RISK_ON, RegimeState
@@ -59,6 +59,15 @@ class Strategy(Protocol):
         ...
 
     def generate(self, ctx: MarketContext) -> list[Signal]: ...
+
+
+@runtime_checkable
+class Explains(Protocol):
+    """A strategy that can say why it doesn't buy (shown by "Run now", spec 016)."""
+
+    def explain(self, ctx: MarketContext) -> dict[InstrumentRef, str]:
+        """Every instrument without a buy signal, and why."""
+        ...
 
 
 def stop_below(price: float, distance: float) -> Decimal | None:

@@ -65,6 +65,22 @@ class RedisEventSink:
         self.down = False
 
 
+class AuditEvents:
+    """Writes every event it gets to the audit log. Only for events that must leave a trace,
+    like a bot hitting a loss limit (spec 015)."""
+
+    def __init__(
+        self,
+        append: Callable[[str, str, dict[str, Any], datetime], object],
+        clock: Callable[[], datetime],
+    ) -> None:
+        self._append = append
+        self._clock = clock
+
+    def emit(self, kind: str, payload: Mapping[str, Any]) -> None:
+        self._append("engine", kind, dict(payload), self._clock())
+
+
 class FanOutEvents:
     def __init__(self, sinks: Sequence[EventSink]) -> None:
         self._sinks = tuple(sinks)

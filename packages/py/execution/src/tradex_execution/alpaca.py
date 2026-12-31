@@ -120,13 +120,17 @@ class AlpacaBroker:
         return asset_class is AssetClass.EQUITY
 
     def submit(self, request: OrderRequest) -> BrokerOrder:
-        crypto = request.ref.asset_class is AssetClass.CRYPTO
+        # Stops we place ourselves stay until cancelled; a day stop would lapse at the close.
+        lasting = (
+            request.ref.asset_class is AssetClass.CRYPTO
+            or request.order_type is OrderType.STOP_LIMIT
+        )
         body: dict[str, Any] = {
             "symbol": request.ref.symbol,
             "qty": str(request.quantity),
             "side": request.side.value,
             "type": request.order_type.value,
-            "time_in_force": "gtc" if crypto else "day",
+            "time_in_force": "gtc" if lasting else "day",
             "limit_price": str(request.limit_price),
             "client_order_id": request.client_order_id,
         }

@@ -11,8 +11,9 @@ export const MARKETS: Record<string, string> = { crypto: "Crypto", equity: "US s
 export const AUTONOMY = ["L0 research only", "L1 propose & approve", "L2 auto within limits"] as const;
 
 /** Running / paused / halted / crashed, with a colour. A crash reason wins over the DB status. */
-export function statusOf(bot: Pick<Bot, "status" | "crashed">): { label: string; tone: string } {
+export function statusOf(bot: Pick<Bot, "status" | "crashed" | "losses">): { label: string; tone: string } {
   if (bot.crashed) return { label: "Crashed", tone: "bg-red-500/15 text-red-400" };
+  if (bot.losses?.halted) return { label: "Halted: maximum loss", tone: "bg-red-500/15 text-red-400" };
   if (bot.status === "running") return { label: "Running", tone: "bg-emerald-500/15 text-emerald-400" };
   if (bot.status === "halted") return { label: "Halted", tone: "bg-red-500/15 text-red-400" };
   return { label: "Paused", tone: "bg-zinc-500/15 text-zinc-300" };
@@ -52,6 +53,7 @@ export function BotCard({ bot, health }: { bot: Bot; health?: BotHealth | undefi
         </div>
       </header>
       {bot.crashed ? <p className="text-xs text-red-400">Crash: {bot.crashed}</p> : null}
+      {bot.losses?.blocked ? <p className="text-xs text-amber-300">Not trading: {bot.losses.blocked}</p> : null}
       {health && health.status !== "green" ? (
         <p className={`text-xs ${STATUS[health.status].tone}`}>
           {health.action} {health.reason}

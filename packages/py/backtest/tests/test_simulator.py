@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from tradex_backtest.costs import CostModel
-from tradex_backtest.simulator import BacktestConfig, Simulator
+from tradex_backtest.simulator import BacktestConfig, BacktestResult, Simulator
 from tradex_backtest.sizing import EqualWeightSizer
 from tradex_core.market import AssetClass, InstrumentRef, InstrumentSpec
 from tradex_quant.regime import RegimeModel
@@ -31,6 +31,7 @@ from tradex_quant.testing import (
 from tradex_quant.testing import (
     ohlc_series as series,
 )
+from tradex_risk.limits import LossLimits
 
 NO_COST = {a: CostModel(slippage_bps=Decimal(0)) for a in AssetClass}
 
@@ -225,3 +226,72 @@ def test_equity_curve_starts_at_first_decision() -> None:
     cfg = BacktestConfig(start=T0 + 6 * D)
     res = Simulator(Scripted(lambda ctx: []), {s.ref: s}, cfg).run()
     assert res.equity_curve[0].ts == T0 + 6 * D
+
+
+# ------------------------------------------------------------------ loss limits (spec 015)
+
+
+def _limited(
+    bars: list[tuple[str, str, str, str]],
+    *,
+    stop_hint: Decimal | None = None,
+    always: bool = False,
+    **limits: str,
+) -> BacktestResult:
+    s = series(bars)
+    cfg = BacktestConfig(
+        costs=NO_COST, limits=LossLimits(**{k: Decimal(v) for k, v in limits.items()})
+    )
+    plan = (
+        (lambda _ctx: [long(s.ref, stop_hint=stop_hint)])
+        if always
+        else once(s.ref, stop_hint=stop_hint)
+    )
+    return Simulator(Scripted(plan), {s.ref: s}, cfg, EqualWeightSizer(1)).run()
+
+
+FLAT = ("100", "100", "100", "100")
+
+
+def test_the_bots_own_stop_and_risk_per_trade_apply() -> None:
+    res = _limited([FLAT, FLAT, ("100", "100", "98", "100"), FLAT])
+    (t,) = res.trades
+    assert t.quantity == 50  # $10,000 x 0.5% / $1
+    assert (t.exit_reason, t.exit_price, t.pnl) == ("stop", Decimal(99), Decimal(-50))
+
+
+@pytest.mark.parametrize(("hint", "price"), [("99.5", "99.5"), ("90", "99"), ("105", "99")])
+def test_the_stop_closest_to_the_fill_wins(hint: str, price: str) -> None:
+    res = _limited([FLAT, FLAT, ("100", "100", "80", "80"), FLAT], stop_hint=Decimal(hint))
+    assert res.trades[0].exit_price == Decimal(price)
+
+
+def test_a_gap_past_the_stop_loses_more_than_planned() -> None:
+    res = _limited([FLAT, FLAT, ("90", "90", "90", "90"), FLAT])
+    assert res.trades[0].pnl == -500  # 50 x $10: the stop can't promise the price
+
+
+def test_the_daily_loss_closes_positions_and_trading_resumes_the_next_day() -> None:
+    drop = ("100", "100", "95", "95.5")
+    res = _limited(
+        [FLAT, FLAT, drop, FLAT, FLAT, FLAT],
+        always=True,
+        stop_loss="0.10",
+        risk_per_trade="0.02",
+        daily_loss="0.005",
+    )
+    assert [t.exit_reason for t in res.trades] == ["loss limit", "end"]
+
+
+def test_the_maximum_loss_ends_the_backtest() -> None:
+    crash = ("90", "90", "90", "90")
+    res = _limited([FLAT, FLAT, crash, FLAT, FLAT, FLAT], always=True, max_loss="0.05")
+    assert len(res.trades) == 1
+    assert res.assumptions[-1] == "maximum loss reached on 2024-01-04: no trades after it"
+
+
+def test_a_tick_wider_than_the_stop_means_no_trade() -> None:
+    s = series([FLAT] * 3)
+    spec = InstrumentSpec(s.ref, "USD", Decimal(50), Decimal(1), None)
+    cfg = BacktestConfig(costs=NO_COST, specs={s.ref: spec}, limits=LossLimits())
+    assert Simulator(Scripted(once(s.ref)), {s.ref: s}, cfg).run().trades == []
