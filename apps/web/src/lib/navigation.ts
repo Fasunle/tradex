@@ -10,11 +10,14 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Overview", href: "/" },
-  { label: "Bots", href: "/bots", availableFrom: "Day 12" },
+  { label: "Bots", href: "/bots" },
   { label: "Proposals", href: "/proposals" },
-  { label: "Crypto", href: "/crypto", availableFrom: "Day 12" },
-  { label: "Analytics", href: "/analytics", availableFrom: "Day 12" },
-  { label: "Research", href: "/research", availableFrom: "Day 12" },
-  { label: "Capital & payouts", href: "/capital", availableFrom: "Day 12" },
+  { label: "Crypto", href: "/crypto" },
+  { label: "Analytics", href: "/analytics" },
+  { label: "Backtests", href: "/backtests" },
+  { label: "Research", href: "/research" },
+  { label: "Capital & payouts", href: "/capital" },
   { label: "Goals & risk", href: "/settings/goals" },
+  { label: "Controls", href: "/controls" },
+  { label: "Audit log", href: "/audit" },
 ];

@@ -21,7 +21,14 @@ from tradex_db.audit_store import SqlAuditLog
 from tradex_db.commands import ALWAYS_SENSITIVE, Command, CommandKind, CommandStatus
 from tradex_db.models import Bot as BotRow
 from tradex_db.models import BotStatus
-from tradex_engine.orchestration_store import bot_row, insert_bot, load_bots, update_bot
+from tradex_engine.orchestration_store import (
+    bot_has_history,
+    bot_row,
+    insert_bot,
+    load_bots,
+    remove_bot_row,
+    update_bot,
+)
 from tradex_execution.orders import OrderBuildError, build_exit
 from tradex_execution.simulated import SimulatedBroker
 from tradex_orchestrator.snapshot import holdings
@@ -75,6 +82,7 @@ class CommandProcessor:
             CommandKind.PAUSE_BOT: self._pause,
             CommandKind.RESUME_BOT: self._resume,
             CommandKind.FLATTEN_BOT: self._flatten_bot,
+            CommandKind.DELETE_BOT: self._delete_bot,
             CommandKind.HALT: self._halt,
             CommandKind.REARM: self._rearm,
             CommandKind.RESET_RECONCILIATION: self._reset_reconciliation,
@@ -171,7 +179,11 @@ class CommandProcessor:
         allocation = _decimal(p, "allocation")
         if allocation > 0:  # new allocations raise risk
             self._require_reauth(command)
-        if bot_row(self.runtime.db, name) is not None or self.runtime.gate.bot(name):
+        existing = bot_row(self.runtime.db, name)
+        if existing is not None and existing.status is BotStatus.DELETED:
+            # Its orders, P&L and marks carry the name: a new bot would inherit them.
+            raise CommandError(f"{name!r} belonged to a deleted bot; choose another name")
+        if existing is not None or self.runtime.gate.bot(name):
             raise CommandError(f"a bot named {name!r} already exists")
         max_positions = int(p.get("max_positions", 5))
         # The gate checks allocations against trading capital before anything is stored.
@@ -249,6 +261,43 @@ class CommandProcessor:
         bot_id, _ = self._bot(command)
         self._set_paused(bot_id, paused=True)
         return {"bot_id": bot_id, **self._flatten({bot_id}, key=command.id)}
+
+    def _delete_bot(self, command: Command) -> dict[str, Any]:
+        """Delete a bot that holds nothing (spec 013): off the gate (its allocation stops
+        counting) and the scheduler; archived if anything refers to it, else removed."""
+        rt = self.runtime
+        bot_id = _text(command.payload, "bot_id")
+        row = bot_row(rt.db, bot_id)
+        if row is None or row.status is BotStatus.DELETED:
+            raise CommandError(f"unknown bot {bot_id!r}")
+        self._check_deletable(bot_id, row)
+        if rt.gate.bot(bot_id) is not None:  # a bot halted in the DB was never loaded
+            rt.gate.remove_bot(bot_id)
+        archived = bot_has_history(rt.db, row)
+        if archived:
+            update_bot(rt.db, bot_id, status=BotStatus.DELETED)
+        else:
+            remove_bot_row(rt.db, bot_id)
+        rt.supervisor.forget(bot_id)
+        self._reload()
+        result = {"bot_id": bot_id, "archived": archived, "released": str(row.allocation)}
+        self.audit.append(command.actor, "bot_deleted", result, rt.clock.now())
+        rt.events.emit("bot_deleted", result)
+        return result
+
+    def _check_deletable(self, bot_id: str, row: BotRow) -> None:
+        """Fail closed: nothing may be left that a supervisor would have to look after."""
+        rt = self.runtime
+        gate_bot = rt.gate.bot(bot_id)
+        stopped = gate_bot is None or gate_bot.paused or bot_id in rt.supervisor.halted
+        if row.status is BotStatus.RUNNING and not stopped:
+            raise CommandError("the bot is running: pause it first")
+        if any(o.is_open and o.request.bot_id == bot_id for o in rt.oms.orders()):
+            raise CommandError("the bot has a working order: flatten it first, or wait for it")
+        if any(b == bot_id and qty != 0 for (b, _), qty in holdings(rt.oms.orders()).items()):
+            raise CommandError("the bot holds a position: flatten it first")
+        if any(p.bot_id == bot_id for p in rt.queue.pending()):
+            raise CommandError("the bot has a pending proposal: approve or reject it first")
 
     def _flatten(self, bot_ids: set[str], *, key: str) -> dict[str, Any]:
         """Cancel the bots' working orders (entries and protective stops: a resting stop holds
@@ -342,7 +391,8 @@ class CommandProcessor:
         """Paper only: change the simulated broker's cash; reconciliation then books it as a
         deposit (to the vault) or a withdrawal, exactly like a real transfer would be."""
         rt = self.runtime
-        if not rt.paper or not isinstance(rt.broker, SimulatedBroker):
+        # simulates_transfers is the rule; the isinstance only narrows the type for mypy.
+        if not rt.simulates_transfers or not isinstance(rt.broker, SimulatedBroker):
             raise CommandError("simulated transfers need paper mode with the simulated broker")
         amount = _decimal(command.payload, "amount")
         if amount == 0:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from fastapi import Request
 from sqlalchemy import Engine
@@ -17,6 +18,9 @@ from tradex_core.settings import Settings
 from tradex_db.audit_store import SqlAuditLog
 from tradex_db.commands import SqlCommandStore
 from tradex_db.snapshot_store import SqlSnapshotStore
+
+if TYPE_CHECKING:  # market.py uses RateLimiter from here
+    from tradex_api.market import PublicCryptoData
 
 
 @dataclass
@@ -48,6 +52,8 @@ class ApiContext:
     snapshots: SqlSnapshotStore
     events: EventSource
     limiter: RateLimiter
+    # Public crypto market data (spec 012 D1); None means the crypto screen answers 503.
+    market: PublicCryptoData | None = None
 
 
 def get_ctx(request: Request) -> ApiContext:

@@ -26,6 +26,13 @@ browser <──HTML── server components ──(forward the Cookie header)─
 | `/` | Overview: equity/cash/capital/exposure/P&L cards, stale and halted banners, equity vs benchmark + drawdown chart (1W–All), goal progress, positions, system status |
 | `/proposals`, `/proposals/[id]` | Proposals inbox (pending first, expiry countdown) and the full research thesis; approve / reject with an optional reason |
 | `/settings/goals` | Goal & risk wizard: capital → target → risk level (limits shown) → review with the feasibility estimate |
+| `/bots`, `/bots/[id]`, `/bots/new` | Bot cards (status, health dot, allocation used, P&L, pause/resume/flatten); detail with positions (stop distance, time in trade, research), orders, fills, decisions, its numbers, settings and a live feed; create/edit (raises ask for a code); a danger zone to delete a stopped, empty bot (type its name; disabled with the reason otherwise) |
+| `/analytics` | Limits (drawdown, daily-loss breaker), health per bot and market with the suggested action, goal progress; metrics filtered by `?range=&bot=&market=` (GET form, works without JS): returns, trade quality, execution, attribution, monthly heatmap, rolling Sharpe, exposure bars, correlation |
+| `/backtests`, `/backtests/[strategy]` | Latest walk-forward per strategy: OOS equity curve, metrics, folds, parameter stability |
+| `/crypto`, `/crypto/[BTC-USD]` | Candles 15m/1h/1d with EMA 20, volume, our fills as markers and live stop lines; order book with depth bars; recent trades; polled every 2 s while the tab is visible; our positions as of the engine's state |
+| `/capital`, `/research`, `/research/[id]`, `/audit`, `/controls` | Capital & payouts with CSV exports and simulated transfers (only when the engine runs the simulated broker; on Alpaca paper the page explains how to change the balance on Alpaca instead); research reports and scorecard; audit log with chain verify; re-arm and reconciliation reset. The **Halt** button is in the shell on every page |
+
+Live updates: one WebSocket per tab (`src/lib/live.ts` reducer + `components/live/live-provider.tsx`) to `/api/ws/events`, resumed with `last_id`, reconnecting with backoff and a "reconnecting…" banner whenever it isn't live. Pages refresh their server data on relevant events (`state_published` after each engine publish).
 
 ## Structure
 ```

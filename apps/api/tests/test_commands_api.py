@@ -1,15 +1,19 @@
 """Command endpoints (spec 010): the API only queues audited, idempotent commands."""
 
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from sqlalchemy.orm import Session
 
 from tradex_api.testing import Rig, build_rig
+from tradex_core.market import AssetClass
 from tradex_core.settings import TradingMode
 from tradex_db.commands import ALWAYS_SENSITIVE, CommandKind, CommandStatus
+from tradex_db.models import Bot, BotStatus
 
 BOT = "crypto-mr"
 
@@ -206,6 +210,8 @@ def test_patch_must_change_exactly_one_bounded_thing(signed_in: Rig, patch: dict
     [
         {"name": "x", "strategy": "s", "asset_class": "fx", "allocation": "0"},
         {"name": "bad name", "strategy": "s", "asset_class": "equity", "allocation": "0"},
+        {"name": "Strategies", "strategy": "s", "asset_class": "equity", "allocation": "0"},
+        {"name": "new", "strategy": "s", "asset_class": "equity", "allocation": "0"},
         {"name": "x", "strategy": "s", "asset_class": "equity", "allocation": "-1"},
         {
             "name": "x",
@@ -276,3 +282,88 @@ def test_each_key_queues_at_most_once_and_sensitive_kinds_carry_reauth(
         for c in commands:
             if c.kind in ALWAYS_SENSITIVE:
                 assert c.reauthenticated
+
+
+def _bot_row(rig: Rig, *, allocation: str = "1000", autonomy: int = 1) -> None:
+    with Session(rig.db) as s, s.begin():
+        s.add(
+            Bot(
+                name=BOT,
+                strategy="trend_rotation",
+                asset_class=AssetClass.CRYPTO,
+                allocation=Decimal(allocation),
+                allocation_currency="USD",
+                autonomy_level=autonomy,
+                status=BotStatus.PAUSED,
+                params={},
+            )
+        )
+
+
+def _patch(rig: Rig, key: str, body: dict[str, Any], **headers: str) -> Any:
+    return rig.client.patch(f"/bots/{BOT}", json=body, headers=rig.command_headers(key, **headers))
+
+
+def test_a_new_bot_with_an_allocation_asks_for_a_code_before_queuing(signed_in: Rig) -> None:
+    """Regression: the API queued it, the engine refused it, and the dashboard never showed the
+    code prompt (it only appears when the API answers 're-authentication required')."""
+    signed_in.stale_reauth()
+    body = {"name": "eq-2", "strategy": "pullback_mr", "asset_class": "equity", "allocation": "100"}
+    r = post(signed_in, "/bots", "key-newbot-1", body)
+    assert (r.status_code, r.json()["detail"]) == (403, "re-authentication required")
+    assert signed_in.ctx.commands.recent() == []  # nothing queued to fail later
+    ok = post(signed_in, "/bots", "key-newbot-2", body, **{"X-Reauth-TOTP": signed_in.next_code()})
+    assert ok.status_code == 202
+    assert ok.json()["reauthenticated"] is True
+    free = post(signed_in, "/bots", "key-newbot-3", {**body, "name": "eq-3", "allocation": "0"})
+    assert free.status_code == 202  # no allocation, no risk: no code
+
+
+@pytest.mark.parametrize(
+    ("patch", "needs_code"),
+    [
+        ({"allocation": "1500"}, True),  # raise
+        ({"allocation": "1000"}, False),  # same
+        ({"allocation": "500"}, False),  # cut
+        ({"autonomy": 2}, True),  # more autonomy
+        ({"autonomy": 1}, False),
+        ({"autonomy": 0}, False),
+        ({"params": {"lookback": 5}}, False),
+    ],
+)
+def test_raising_a_bots_risk_asks_for_a_code_before_queuing(
+    signed_in: Rig, patch: dict[str, Any], needs_code: bool
+) -> None:
+    _bot_row(signed_in)
+    signed_in.stale_reauth()
+    r = _patch(signed_in, "key-raise-1", patch)
+    assert r.status_code == (403 if needs_code else 202), r.text
+    if needs_code:
+        ok = _patch(signed_in, "key-raise-2", patch, **{"X-Reauth-TOTP": signed_in.next_code()})
+        assert ok.status_code == 202
+
+
+def test_an_unknown_bot_counts_as_a_raise(signed_in: Rig) -> None:
+    signed_in.stale_reauth()  # fail closed: no stored values to compare against
+    assert _patch(signed_in, "key-unk-1", {"allocation": "1"}).status_code == 403
+    assert _patch(signed_in, "key-unk-2", {"autonomy": 1}).status_code == 403
+
+
+def test_delete_bot_queues_one_command_without_reauth(signed_in: Rig) -> None:
+    """Spec 013: deleting only lowers risk; the engine checks the bot holds nothing."""
+    signed_in.stale_reauth()
+    headers = signed_in.command_headers("delete-key-1")
+    r = signed_in.client.delete(f"/bots/{BOT}", headers=headers)
+    assert r.status_code == 202, r.text
+    out = r.json()
+    assert (out["kind"], out["payload"], out["reauthenticated"]) == (
+        "delete_bot",
+        {"bot_id": BOT},
+        False,
+    )
+    again = signed_in.client.delete(f"/bots/{BOT}", headers=headers)  # a double click
+    assert again.json()["replayed"] is True
+    assert len(signed_in.ctx.commands.recent()) == 1
+    assert signed_in.client.delete("/bots/bad%20name", headers=headers).status_code == 422
+    no_csrf = {k: v for k, v in headers.items() if "csrf" not in k.lower()}
+    assert signed_in.client.delete(f"/bots/{BOT}", headers=no_csrf).status_code == 403

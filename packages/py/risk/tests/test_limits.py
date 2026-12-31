@@ -116,3 +116,62 @@ def test_profile_from_goals_overrides_are_validated() -> None:
 def test_profile_from_goals_rejects_bad_drawdown(dd: Decimal) -> None:
     with pytest.raises(ProfileError, match="max_drawdown"):
         profile_from_goals(RiskLevel.MODERATE, dd)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"min_price": D(0)},
+        {"max_open_positions": 1},
+        {"max_open_positions": HARD_CAPS.max_open_positions},
+        {"daily_loss": MODERATE.weekly_loss},
+        {"max_position": D("0.25"), "max_cluster": D("0.25"), "max_gross": D("0.25")},
+        {"max_data_age_seconds": 1},
+        {"max_orders_per_day": 1},
+        {"max_errors": 1},
+    ],
+)
+def test_values_exactly_on_a_limit_are_allowed(changes: dict[str, object]) -> None:
+    profile = replace(MODERATE, **changes)  # type: ignore[arg-type]
+    assert {name: getattr(profile, name) for name in changes} == changes
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"cut_drawdown": D(0)}, "cut_drawdown must be positive and below kill_drawdown"),
+        (
+            {"daily_loss": D("0.05"), "weekly_loss": D("0.04")},
+            "daily_loss cannot exceed weekly_loss",
+        ),
+        # Each of the two alone is enough to reject.
+        (
+            {"max_gross": D("0.20"), "max_position": D("0.10")},
+            "max_position and max_cluster cannot exceed max_gross",
+        ),
+        (
+            {"max_gross": D("0.20"), "max_position": D("0.25"), "max_cluster": D("0.10")},
+            "max_position and max_cluster cannot exceed max_gross",
+        ),
+        (
+            {"max_errors": 0},
+            "max_data_age_seconds, max_orders_per_day, max_errors must be >= 1",
+        ),
+        ({"price_band": D(0)}, "price_band must be within (0, 1)"),
+        ({"allowed_asset_classes": frozenset({AssetClass.FX})}, "FX is not supported in v1"),
+    ],
+)
+def test_rejections_say_which_rule_broke(changes: dict[str, object], message: str) -> None:
+    with pytest.raises(ProfileError) as err:
+        replace(MODERATE, **changes)  # type: ignore[arg-type]
+    assert str(err.value) == message
+
+
+def test_cut_level_drops_when_the_kill_level_lands_on_it() -> None:
+    p = profile_from_goals(RiskLevel.MODERATE, D("0.125"))  # kill 10% = the preset's cut level
+    assert (p.kill_drawdown, p.cut_drawdown) == (D("0.1"), D("0.06"))
+
+
+def test_unknown_override_is_named_in_the_error() -> None:
+    with pytest.raises(ProfileError, match="not_a_field"):
+        profile_from_goals(RiskLevel.MODERATE, D("0.2"), not_a_field=1)

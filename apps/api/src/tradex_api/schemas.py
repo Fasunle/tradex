@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -19,6 +19,9 @@ class PositionOut(BaseModel):
     last_price: Decimal | None
     unrealized_pnl: Decimal | None
     stop: Decimal | None
+    stop_distance: Decimal | None = None  # (last - stop) / last: how far the price can fall
+    opened_at: datetime | None = None  # when this holding started (None: before our records)
+    report_id: str | None = None  # the latest research report on the symbol
 
 
 class BreakersOut(BaseModel):
@@ -41,6 +44,9 @@ class PortfolioOut(BaseModel):
     positions: list[PositionOut]
     breakers: BreakersOut
     pending_approvals: int
+    # Paper on the simulated broker: the dashboard may offer simulated deposits/withdrawals.
+    # False on Alpaca paper (its cash is Alpaca's), in live mode, or when not published.
+    simulated_transfers: bool
 
 
 class OrderOut(BaseModel):
@@ -101,6 +107,9 @@ class BotOut(BaseModel):
     crashed: str | None  # the supervisor's halt reason, if the bot crashed
     params: dict[str, Any]
     open_positions: int
+    allocation_used: Decimal  # cost of the bot's open positions
+    unrealized_pnl: Decimal | None  # None when it holds nothing (or a price is missing)
+    realized_pnl: Decimal  # from its fills, average cost, net of fees
 
 
 class BotDetailOut(BotOut):
@@ -172,6 +181,7 @@ class CapitalAccountOut(BaseModel):
 
 class CapitalOut(BaseModel):
     accounts: list[CapitalAccountOut]
+    totals: list[CapitalAccountOut]  # every venue added up, one row per currency
 
 
 class LedgerEntryOut(BaseModel):
@@ -257,3 +267,180 @@ class PortfolioHistoryOut(BaseModel):
     points: list[HistoryPointOut]
     summary: HistorySummaryOut
     goal_progress: GoalProgressOut | None
+
+
+class BotHealthOut(BaseModel):
+    """Is the bot behaving like its backtest (spec 012 D2)? A suggestion only."""
+
+    bot_id: str
+    strategy: str
+    asset_class: str
+    status: Literal["green", "yellow", "red", "unknown"]
+    action: str
+    reason: str
+    days: int  # daily returns behind the status
+    live_return: Decimal | None  # compounded over ``days``
+    live_drawdown: Decimal | None
+    z: Decimal | None  # standard deviations from the backtest's mean n-day return
+    p2_5: Decimal | None
+    p10: Decimal | None
+    p50: Decimal | None
+    p95_max_drawdown: Decimal | None
+    backtest_ran_at: datetime | None
+
+
+class MarketHealthOut(BaseModel):
+    asset_class: str
+    status: Literal["green", "yellow", "red", "unknown"]  # the worst known status of its bots
+    bots: int
+
+
+class PortfolioHealthOut(BaseModel):
+    as_of: datetime | None  # when the engine last published its state
+    bots: list[BotHealthOut]
+    markets: list[MarketHealthOut]
+    current_drawdown: Decimal | None  # fall of equity from its peak, 0..1
+    cut_drawdown: Decimal | None  # your limits, from the engine's risk profile
+    kill_drawdown: Decimal | None
+    daily_pnl: Decimal | None  # equity now minus at the start of the day
+    daily_loss_limit: Decimal | None  # in money: daily loss fraction x day-start equity
+
+
+class BacktestSummaryOut(BaseModel):
+    strategy: str
+    ran_at: datetime
+    risk_level: str | None
+    sizing: str
+    start: datetime
+    end: datetime
+    folds: int
+    metrics: dict[str, Decimal | None]  # fractions and ratios to 6 places; None if not finite
+
+
+class EquityPointOut(BaseModel):
+    at: datetime
+    equity: Decimal
+
+
+class FoldOut(BaseModel):
+    index: int
+    train_start: datetime
+    train_end: datetime
+    test_start: datetime
+    test_end: datetime
+    params: dict[str, Any]
+    train_score: Decimal | None
+    test: dict[str, Decimal | None]
+
+
+class ParamCountOut(BaseModel):
+    value: Any
+    count: int
+
+
+class BacktestOut(BacktestSummaryOut):
+    objective: str
+    in_sample_score: Decimal | None
+    out_of_sample_score: Decimal | None
+    equity: list[EquityPointOut]
+    fold_results: list[FoldOut]
+    param_stability: dict[str, list[ParamCountOut]]
+
+
+class TradeStatsOut(BaseModel):
+    trades: int
+    wins: int
+    losses: int
+    win_rate: Decimal | None
+    realized_pnl: Decimal
+    gross_profit: Decimal
+    gross_loss: Decimal
+    profit_factor: Decimal | None  # None without a losing trade
+    average_win: Decimal | None
+    average_loss: Decimal | None
+    expectancy: Decimal | None
+    average_hold_hours: Decimal | None
+    fees: Decimal
+    costs_share: Decimal | None  # fees / P&L before fees
+    slippage_bps: Decimal | None  # fill vs limit, positive = worse
+    slippage_fills: int
+
+
+class ReturnStatsOut(BaseModel):
+    days: int
+    total_return: Decimal | None
+    volatility: Decimal | None
+    sharpe: Decimal | None
+    max_drawdown: Decimal | None
+
+
+class SliceOut(BaseModel):
+    key: str
+    pnl: Decimal
+    trades: int
+
+
+class ExposureOut(BaseModel):
+    market: str
+    value: Decimal
+    share: Decimal | None
+
+
+class MonthReturnOut(BaseModel):
+    month: str  # YYYY-MM
+    ret: Decimal
+
+
+class DayValueOut(BaseModel):
+    day: date
+    value: Decimal
+
+
+class CorrelationOut(BaseModel):
+    bots: list[str]
+    matrix: list[list[Decimal | None]]
+
+
+class AnalyticsOut(BaseModel):
+    """Performance analytics (spec 012 D4), filtered by bot, market and range."""
+
+    range: str
+    bot: str | None
+    market: str | None
+    trades: TradeStatsOut
+    returns: ReturnStatsOut  # from the bots' daily marks
+    by_bot: list[SliceOut]
+    by_strategy: list[SliceOut]
+    by_symbol: list[SliceOut]
+    by_market: list[SliceOut]
+    monthly: list[MonthReturnOut]
+    rolling_sharpe: list[DayValueOut]  # trailing 30 days
+    exposure: list[ExposureOut]  # open positions now
+    correlation: CorrelationOut | None  # needs two bots with 20 shared days
+
+
+class CandleOut(BaseModel):
+    at: datetime
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
+
+
+class BookLevelOut(BaseModel):
+    price: Decimal
+    size: Decimal
+
+
+class BookOut(BaseModel):
+    at: datetime | None
+    bids: list[BookLevelOut]  # best first
+    asks: list[BookLevelOut]  # best first
+
+
+class TradeTickOut(BaseModel):
+    at: datetime
+    price: Decimal
+    size: Decimal
+    side: str | None  # taker side

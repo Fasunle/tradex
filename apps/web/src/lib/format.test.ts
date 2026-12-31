@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatDuration,
   formatMoney,
   formatPct,
   formatQty,
@@ -90,5 +91,18 @@ describe("percent inputs", () => {
     expect(percentToRatio("-5")).toBe("-0.05");
     expect(percentToRatio("0")).toBe("0");
     expect(percentToRatio("ten")).toBeNull();
+  });
+});
+
+describe("formatDuration", () => {
+  it.each([
+    [0, "0m"],
+    [59_999, "0m"],
+    [12 * 60_000, "12m"],
+    [(2 * 60 + 5) * 60_000, "2h 5m"],
+    [(3 * 24 + 4) * 3_600_000 + 59 * 60_000, "3d 4h"],
+    [-5, "0m"],
+  ])("%i ms → %s", (ms, text) => {
+    expect(formatDuration(ms)).toBe(text);
   });
 });

@@ -12,9 +12,10 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Engine, case, func, select
+from sqlalchemy import Engine, Select, case, func, select
 from sqlalchemy.orm import Session
 
+from tradex_api.bot_view import with_context
 from tradex_api.schemas import (
     BotAnalyticsOut,
     BotOut,
@@ -32,15 +33,18 @@ from tradex_api.schemas import (
     ResearchSummaryOut,
     TransferOut,
 )
+from tradex_api.trades import realizations
 from tradex_core.market import Timeframe
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.commands import MAX_AGE, Command, CommandStatus
 from tradex_db.models import (
     Bot,
+    BotStatus,
     CapitalLedgerEntry,
     ExternalTransferRow,
     FillRow,
     LedgerBucket,
+    LedgerEntryType,
     OrderRow,
     ProposalRow,
     ResearchReportRow,
@@ -50,6 +54,7 @@ from tradex_db.snapshot_store import Snapshot
 ZERO = Decimal(0)
 STALE_AFTER = timedelta(minutes=3)  # the engine publishes every minute
 THESIS_CHARS = 300
+RATIO = Decimal("0.000001")
 
 
 class EngineStateMissingError(LookupError):
@@ -79,9 +84,21 @@ def positions(state: dict[str, Any]) -> list[PositionOut]:
             last_price=_opt(p.get("last_price")),
             unrealized_pnl=_opt(p.get("unrealized_pnl")),
             stop=_opt(p.get("stop")),
+            stop_distance=_stop_distance(_opt(p.get("last_price")), _opt(p.get("stop"))),
         )
         for p in state.get("positions", [])
     ]
+
+
+def _stop_distance(last: Decimal | None, stop: Decimal | None) -> Decimal | None:
+    if last is None or stop is None or last <= 0:
+        return None
+    return ((last - stop) / last).quantize(RATIO)
+
+
+def positions_in_context(db: Engine, state: dict[str, Any]) -> list[PositionOut]:
+    """Positions from the engine's state, with time in trade and research (spec 012)."""
+    return with_context(db, positions(state), all_fills(db))
 
 
 def realized_pnl(db: Engine) -> Decimal:
@@ -99,7 +116,7 @@ def portfolio(snapshot: Snapshot | None, db: Engine, now: datetime) -> Portfolio
     if snapshot is None:
         raise EngineStateMissingError("the engine has not published its state yet")
     state = snapshot.payload
-    held = positions(state)
+    held = positions_in_context(db, state)
     exposure = sum((p.quantity * (p.last_price or p.average_price) for p in held), start=ZERO)
     unrealized = sum((p.unrealized_pnl or ZERO for p in held), start=ZERO)
     breakers = state.get("breakers", {})
@@ -121,6 +138,7 @@ def portfolio(snapshot: Snapshot | None, db: Engine, now: datetime) -> Portfolio
             entries_enabled=bool(breakers.get("entries_enabled")),
         ),
         pending_approvals=int(state.get("pending_approvals", 0)),
+        simulated_transfers=state.get("simulated_transfers") is True,
     )
 
 
@@ -219,8 +237,11 @@ def command_out(command: Command, now: datetime, *, replayed: bool = False) -> C
 # ---------------------------------------------------------------- bots
 
 
-def _bot(row: Bot, state: dict[str, Any], held: Sequence[PositionOut]) -> BotOut:
+def _bot(
+    row: Bot, state: dict[str, Any], held: Sequence[PositionOut], realized: dict[str, Decimal]
+) -> BotOut:
     live = {b["id"]: b for b in state.get("bots", [])}.get(row.name, {})
+    mine = [p for p in held if p.bot_id == row.name]
     return BotOut(
         id=row.name,
         strategy=row.strategy,
@@ -232,25 +253,46 @@ def _bot(row: Bot, state: dict[str, Any], held: Sequence[PositionOut]) -> BotOut
         status=row.status.value,
         crashed=live.get("crashed"),
         params=dict(row.params or {}),
-        open_positions=sum(1 for p in held if p.bot_id == row.name),
+        open_positions=len(mine),
+        allocation_used=sum((p.quantity * p.average_price for p in mine), start=ZERO),
+        unrealized_pnl=_total_if_known([p.unrealized_pnl for p in mine]),
+        realized_pnl=realized.get(row.name, ZERO),
     )
+
+
+def _total_if_known(values: Sequence[Decimal | None]) -> Decimal | None:
+    """The sum, or None if there is nothing to add up or any value is unknown."""
+    known = [v for v in values if v is not None]
+    return sum(known, start=ZERO) if values and len(known) == len(values) else None
+
+
+def _realized_by_bot(db: Engine) -> dict[str, Decimal]:
+    return {a.bot_id: a.realized_pnl for a in bot_analytics(all_fills(db))}
+
+
+def current_bots() -> Select[Bot]:
+    """Bots that still exist: a deleted (archived) bot keeps its row only so its history keeps
+    its name (spec 013), and is hidden everywhere else."""
+    return select(Bot).where(Bot.status != BotStatus.DELETED).order_by(Bot.name)
 
 
 def bots(db: Engine, snapshot: Snapshot | None) -> list[BotOut]:
     state = snapshot.payload if snapshot else {}
     held = positions(state)
+    realized = _realized_by_bot(db)
     with Session(db) as session:
-        return [_bot(r, state, held) for r in session.scalars(select(Bot).order_by(Bot.name))]
+        rows = session.scalars(current_bots())
+        return [_bot(r, state, held, realized) for r in rows]
 
 
 def bot(db: Engine, snapshot: Snapshot | None, bot_id: str) -> tuple[BotOut, list[PositionOut]]:
     state = snapshot.payload if snapshot else {}
-    held = positions(state)
+    held = positions_in_context(db, state)
     with Session(db) as session:
-        row = session.scalars(select(Bot).where(Bot.name == bot_id)).first()
+        row = session.scalars(current_bots().where(Bot.name == bot_id)).first()
         if row is None:
             raise LookupError(bot_id)
-        return _bot(row, state, held), [p for p in held if p.bot_id == bot_id]
+        return _bot(row, state, held, _realized_by_bot(db)), [p for p in held if p.bot_id == bot_id]
 
 
 # ---------------------------------------------------------------- proposals and research
@@ -267,7 +309,9 @@ def _summary(row: ResearchReportRow) -> ResearchSummaryOut:
     )
 
 
-def proposals(db: Engine, *, status: str | None = None, limit: int = 100) -> list[ProposalOut]:
+def proposals(
+    db: Engine, *, status: str | None = None, bot_id: str | None = None, limit: int = 100
+) -> list[ProposalOut]:
     pending_first = case((ProposalRow.status == "pending", 0), else_=1)
     query = (
         select(ProposalRow)
@@ -276,6 +320,8 @@ def proposals(db: Engine, *, status: str | None = None, limit: int = 100) -> lis
     )
     if status is not None:
         query = query.where(ProposalRow.status == status)
+    if bot_id is not None:
+        query = query.where(ProposalRow.bot_id == bot_id)
     out = []
     with Session(db) as session:
         for p in session.scalars(query):
@@ -369,10 +415,45 @@ def capital(db: Engine) -> list[CapitalAccountOut]:
     ]
 
 
-def ledger(db: Engine, *, before: int | None = None, limit: int = 100) -> list[LedgerEntryOut]:
+def capital_totals(accounts: Sequence[CapitalAccountOut]) -> list[CapitalAccountOut]:
+    """All venues added up, per currency (venue ``all``)."""
+    by_currency: dict[str, list[CapitalAccountOut]] = defaultdict(list)
+    for a in accounts:
+        by_currency[a.currency].append(a)
+
+    def total(rows: list[CapitalAccountOut], name: str) -> Decimal:
+        return sum((getattr(r, name) for r in rows), start=ZERO)
+
+    return [
+        CapitalAccountOut(
+            venue="all",
+            currency=currency,
+            trading_capital=total(rows, "trading_capital"),
+            vault=total(rows, "vault"),
+            paid_out=total(rows, "paid_out"),
+            net_deposits=total(rows, "net_deposits"),
+            realized_pnl=total(rows, "realized_pnl"),
+        )
+        for currency, rows in sorted(by_currency.items())
+    ]
+
+
+def ledger(
+    db: Engine,
+    *,
+    before: int | None = None,
+    entry_type: str | None = None,
+    bucket: str | None = None,
+    limit: int | None = 100,
+) -> list[LedgerEntryOut]:
+    """Newest first. ``limit=None`` returns every entry (CSV export)."""
     query = select(CapitalLedgerEntry).order_by(CapitalLedgerEntry.id.desc()).limit(limit)
     if before is not None:
         query = query.where(CapitalLedgerEntry.id < before)
+    if entry_type is not None:
+        query = query.where(CapitalLedgerEntry.entry_type == LedgerEntryType(entry_type))
+    if bucket is not None:
+        query = query.where(CapitalLedgerEntry.bucket == LedgerBucket(bucket))
     with Session(db) as session:
         return [
             LedgerEntryOut(
@@ -391,7 +472,7 @@ def ledger(db: Engine, *, before: int | None = None, limit: int = 100) -> list[L
         ]
 
 
-def transfers(db: Engine, *, limit: int = 100) -> list[TransferOut]:
+def transfers(db: Engine, *, limit: int | None = 100) -> list[TransferOut]:
     query = (
         select(ExternalTransferRow).order_by(ExternalTransferRow.detected_at.desc()).limit(limit)
     )
@@ -413,12 +494,6 @@ def transfers(db: Engine, *, limit: int = 100) -> list[TransferOut]:
 
 
 @dataclass
-class _Holding:
-    quantity: Decimal = ZERO
-    cost: Decimal = ZERO  # includes buy fees
-
-
-@dataclass
 class _BotStats:
     trades: dict[str, Decimal] = field(default_factory=dict)  # sell order -> realized P&L
     fees: Decimal = ZERO
@@ -428,23 +503,14 @@ class _BotStats:
 def bot_analytics(fill_list: Sequence[FillOut]) -> list[BotAnalyticsOut]:
     """Per bot: closed trades (one per exit order), win rate, realized P&L (average cost, net of
     fees), profit factor and the max drawdown of cumulative realized P&L."""
-    holdings: dict[tuple[str, str], _Holding] = defaultdict(_Holding)
     stats: dict[str, _BotStats] = defaultdict(_BotStats)
     realized: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    for f in sorted(fill_list, key=lambda x: (x.at, x.fill_id)):
-        h, s = holdings[(f.bot_id, f.symbol)], stats[f.bot_id]
-        s.fees += f.fee
-        if f.side == "buy":
-            h.quantity += f.quantity
-            h.cost += f.quantity * f.price + f.fee
-            continue
-        avg = h.cost / h.quantity if h.quantity > 0 else f.price
-        pnl = f.quantity * (f.price - avg) - f.fee
-        sold = min(f.quantity, h.quantity)
-        h.cost -= avg * sold
-        h.quantity -= sold
-        s.trades[f.client_order_id] = s.trades.get(f.client_order_id, ZERO) + pnl
-        realized[f.bot_id] += pnl
+    for f in fill_list:
+        stats[f.bot_id].fees += f.fee
+    for r in realizations(fill_list):
+        f, s = r.fill, stats[r.fill.bot_id]
+        s.trades[f.client_order_id] = s.trades.get(f.client_order_id, ZERO) + r.pnl
+        realized[f.bot_id] += r.pnl
         s.curve.append(realized[f.bot_id])
     out = []
     for bot_id in sorted(stats):

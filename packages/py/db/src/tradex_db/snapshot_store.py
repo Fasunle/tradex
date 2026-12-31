@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from tradex_core.audit import canonical_json
@@ -42,6 +42,16 @@ class SqlSnapshotStore:
         with Session(self._engine) as session:
             row = session.get(EngineSnapshotRow, key)
             return None if row is None else Snapshot(row.key, dict(row.payload), row.updated_at)
+
+    def with_prefix(self, prefix: str) -> list[Snapshot]:
+        """Every snapshot whose key starts with ``prefix`` (literally: no wildcards), by key."""
+        with Session(self._engine) as session:
+            rows = session.scalars(
+                select(EngineSnapshotRow)
+                .where(EngineSnapshotRow.key.startswith(prefix, autoescape=True))
+                .order_by(EngineSnapshotRow.key)
+            )
+            return [Snapshot(r.key, dict(r.payload), r.updated_at) for r in rows]
 
     def put_goals(self, payload: dict[str, Any], at: datetime) -> None:
         with Session(self._engine) as session, session.begin():

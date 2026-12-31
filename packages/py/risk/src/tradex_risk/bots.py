@@ -79,6 +79,11 @@ class BotBook:
             raise BotConfigError(f"unknown bot {bot_id!r}")
         self._bots[bot_id] = replace(bot, paused=paused)
 
+    def remove(self, bot_id: str) -> None:
+        """Take a deleted bot out (spec 013). Only ever lowers the allocated total."""
+        if self._bots.pop(bot_id, None) is None:
+            raise BotConfigError(f"unknown bot {bot_id!r}")
+
     def set_trading_capital(self, capital: Decimal) -> None:
         """Change the cap. Lowering is always allowed (doc 09 §2), even below the allocations:
         the gate then rejects entries until the bots are shrunk (fail closed)."""

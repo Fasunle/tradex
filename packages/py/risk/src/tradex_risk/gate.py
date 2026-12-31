@@ -21,6 +21,7 @@ from tradex_core.settings import TradingMode
 from tradex_risk.bots import Bot, BotBook
 from tradex_risk.breakers import BreakerReset, Breakers, BreakerStatus
 from tradex_risk.engine import Exposure, RiskEngine, exposure_of
+from tradex_risk.limits import RiskProfile
 from tradex_risk.model import (
     Decision,
     Intent,
@@ -56,6 +57,11 @@ class RiskGate:
     @property
     def breakers(self) -> Breakers:
         return self._breakers
+
+    @property
+    def profile(self) -> RiskProfile:
+        """The limits in force (read-only: the dashboard shows them)."""
+        return self._engine.profile
 
     @property
     def entries_enabled(self) -> bool:
@@ -151,6 +157,12 @@ class RiskGate:
     def set_bot_paused(self, bot_id: str, paused: bool) -> None:
         with self._lock:
             self._bots.set_paused(bot_id, paused)
+
+    def remove_bot(self, bot_id: str) -> None:
+        """Delete a bot: its allocation stops counting. The engine checks first that it holds
+        nothing and has no working order or pending proposal (spec 013)."""
+        with self._lock:
+            self._bots.remove(bot_id)
 
     def set_trading_capital(self, capital: Decimal) -> None:
         """New cap after a capital movement. Lowering below the allocations blocks entries."""

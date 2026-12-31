@@ -28,6 +28,7 @@ export function portfolio(over: Partial<S["PortfolioOut"]> = {}): S["PortfolioOu
     ],
     breakers: { killed: false, halted: false, reconciliation_halted: false, entries_enabled: true },
     pending_approvals: 2,
+    simulated_transfers: false,
     ...over,
   };
 }
@@ -129,6 +130,294 @@ export function goals(over: Partial<S["GoalsOut"]> = {}): S["GoalsOut"] {
     stored: false,
     updated_at: null,
     applies_on_engine_restart: true,
+    ...over,
+  };
+}
+
+export function bot(over: Partial<S["BotOut"]> = {}): S["BotOut"] {
+  return {
+    id: "crypto-trend",
+    strategy: "trend_rotation",
+    asset_class: "crypto",
+    allocation: "2000",
+    allocation_currency: "USD",
+    max_open_positions: 5,
+    autonomy: 1,
+    status: "running",
+    crashed: null,
+    params: { lookback: 20 },
+    open_positions: 1,
+    allocation_used: "1000",
+    unrealized_pnl: "100",
+    realized_pnl: "-25.5",
+    ...over,
+  };
+}
+
+export function order(over: Partial<S["OrderOut"]> = {}): S["OrderOut"] {
+  return {
+    client_order_id: "o1",
+    bot_id: "crypto-trend",
+    symbol: "BTC/USD",
+    venue: "alpaca",
+    asset_class: "crypto",
+    side: "buy",
+    role: "entry",
+    order_type: "limit",
+    quantity: "0.02",
+    limit_price: "50100",
+    stop_price: null,
+    status: "filled",
+    filled_quantity: "0.02",
+    notional_filled: "1000",
+    fees: "1.5",
+    detail: "",
+    created_at: "2026-12-06T09:00:00Z",
+    updated_at: "2026-12-06T09:00:05Z",
+    ...over,
+  };
+}
+
+export function fill(over: Partial<S["FillOut"]> = {}): S["FillOut"] {
+  return {
+    fill_id: "f1",
+    client_order_id: "o1",
+    bot_id: "crypto-trend",
+    symbol: "BTC/USD",
+    side: "buy",
+    quantity: "0.02",
+    price: "50000",
+    fee: "1.5",
+    at: "2026-12-06T09:00:05Z",
+    ...over,
+  };
+}
+
+export function botDetail(over: Partial<S["BotDetailOut"]> = {}): S["BotDetailOut"] {
+  return {
+    ...bot(),
+    positions: [{ ...portfolio().positions[0]!, stop_distance: "0.127273", opened_at: "2026-12-06T09:00:05Z", report_id: "r1" }],
+    recent_orders: [order()],
+    recent_commands: [],
+    ...over,
+  };
+}
+
+export function analytics(over: Partial<S["BotAnalyticsOut"]> = {}): S["BotAnalyticsOut"] {
+  return {
+    bot_id: "crypto-trend",
+    trades: 4,
+    wins: 3,
+    win_rate: "0.75",
+    realized_pnl: "-25.5",
+    fees: "6",
+    gross_profit: "30",
+    gross_loss: "55.5",
+    profit_factor: "0.5405",
+    max_drawdown: "60",
+    ...over,
+  };
+}
+
+export function account(over: Partial<S["CapitalAccountOut"]> = {}): S["CapitalAccountOut"] {
+  return {
+    venue: "alpaca",
+    currency: "USD",
+    trading_capital: "10050",
+    vault: "250",
+    paid_out: "500",
+    net_deposits: "10000",
+    realized_pnl: "800",
+    ...over,
+  };
+}
+
+export function capital(over: Partial<S["CapitalOut"]> = {}): S["CapitalOut"] {
+  return { accounts: [account()], totals: [account({ venue: "all" })], ...over };
+}
+
+export function ledgerEntry(over: Partial<S["LedgerEntryOut"]> = {}): S["LedgerEntryOut"] {
+  return {
+    id: 7,
+    group_id: "g1",
+    entry_type: "sweep",
+    bucket: "vault",
+    venue: "alpaca",
+    amount: "125",
+    currency: "USD",
+    reference: "50% of realized P&L",
+    approved_by: null,
+    occurred_at: "2026-12-05T21:00:00Z",
+    ...over,
+  };
+}
+
+export function transfer(over: Partial<S["TransferOut"]> = {}): S["TransferOut"] {
+  return { id: 1, venue: "alpaca", amount: "10000", currency: "USD", detected_at: "2026-12-01T10:00:00Z", note: "deposit", ...over };
+}
+
+export function reportSummary(over: Partial<S["ReportOut"]> = {}): S["ReportOut"] {
+  return {
+    id: "r1",
+    symbol: "BTC/USD",
+    as_of: "2026-12-05T02:00:00Z",
+    model: "claude-opus-5-5",
+    verdict: "buy",
+    conviction: 4,
+    horizon_days: 20,
+    entry_price: "50000",
+    cost_usd: "0.42",
+    unverified_sources: 0,
+    ...over,
+  };
+}
+
+export function scorecard(over: Partial<S["ScorecardOut"]> = {}): S["ScorecardOut"] {
+  return {
+    as_of: "2026-12-05T21:00:00Z",
+    reports: 12,
+    benchmark: "SPY",
+    horizons: [5, 20, 60],
+    rows: [
+      {
+        verdict: "buy",
+        conviction: 4,
+        reports: 6,
+        hit_rate: { "5": 0.5, "20": 0.6666, "60": null },
+        avg_excess: { "5": 0.004, "20": -0.012, "60": null },
+        scored: { "5": 6, "20": 3, "60": 0 },
+      },
+    ],
+    ...over,
+  };
+}
+
+export function auditEntry(over: Partial<S["AuditEntryOut"]> = {}): S["AuditEntryOut"] {
+  return {
+    id: 42,
+    occurred_at: "2026-12-06T10:00:00Z",
+    actor: "me",
+    action: "command.halt",
+    payload: { reason: "news" },
+    hash: "abcdef0123456789",
+    ...over,
+  };
+}
+
+export function botHealth(over: Partial<S["BotHealthOut"]> = {}): S["BotHealthOut"] {
+  return {
+    bot_id: "crypto-trend",
+    strategy: "trend_rotation",
+    asset_class: "crypto",
+    status: "green",
+    action: "Keep running.",
+    reason: "in line with the backtest: +3.0% over 30 days",
+    days: 30,
+    live_return: "0.030000",
+    live_drawdown: "0.010000",
+    z: "0.200000",
+    p2_5: "-0.080000",
+    p10: "-0.040000",
+    p50: "0.025000",
+    p95_max_drawdown: "0.120000",
+    backtest_ran_at: "2026-12-05T10:00:00Z",
+    ...over,
+  };
+}
+
+export function health(over: Partial<S["PortfolioHealthOut"]> = {}): S["PortfolioHealthOut"] {
+  return {
+    as_of: "2026-12-06T12:00:00Z",
+    bots: [botHealth()],
+    markets: [{ asset_class: "crypto", status: "green", bots: 1 }],
+    current_drawdown: "0.05",
+    cut_drawdown: "0.1",
+    kill_drawdown: "0.15",
+    daily_pnl: "-120",
+    daily_loss_limit: "480",
+    ...over,
+  };
+}
+
+export function backtestSummary(over: Partial<S["BacktestSummaryOut"]> = {}): S["BacktestSummaryOut"] {
+  return {
+    strategy: "trend_rotation",
+    ran_at: "2026-12-05T10:00:00Z",
+    risk_level: null,
+    sizing: "equal weight, 5",
+    start: "2024-01-01T00:00:00Z",
+    end: "2026-12-01T00:00:00Z",
+    folds: 2,
+    metrics: { total_return: "0.234500", sharpe: "1.234000", max_drawdown: "-0.120000", trades: "42", profit_factor: null },
+    ...over,
+  };
+}
+
+export function backtest(over: Partial<S["BacktestOut"]> = {}): S["BacktestOut"] {
+  return {
+    ...backtestSummary(),
+    objective: "sharpe",
+    in_sample_score: "1.500000",
+    out_of_sample_score: null,
+    equity: [
+      { at: "2024-01-01T00:00:00Z", equity: "10000" },
+      { at: "2024-01-02T00:00:00Z", equity: "10100.5" },
+    ],
+    fold_results: [
+      {
+        index: 1,
+        train_start: "2022-01-01T00:00:00Z",
+        train_end: "2023-12-31T00:00:00Z",
+        test_start: "2024-01-01T00:00:00Z",
+        test_end: "2024-06-30T00:00:00Z",
+        params: { top_n: 2, trend_ma: 150 },
+        train_score: "1.100000",
+        test: { total_return: "0.050000", sharpe: "0.900000", max_drawdown: "-0.060000" },
+      },
+    ],
+    param_stability: { top_n: [{ value: 2, count: 1 }] },
+    ...over,
+  };
+}
+
+export function metrics(over: Partial<S["AnalyticsOut"]> = {}): S["AnalyticsOut"] {
+  return {
+    range: "all",
+    bot: null,
+    market: null,
+    trades: {
+      trades: 3,
+      wins: 2,
+      losses: 1,
+      win_rate: "0.666667",
+      realized_pnl: "14",
+      gross_profit: "26",
+      gross_loss: "12",
+      profit_factor: "2.166667",
+      average_win: "13",
+      average_loss: "-12",
+      expectancy: "4.666666",
+      average_hold_hours: "1.00",
+      fees: "3",
+      costs_share: "0.176471",
+      slippage_bps: "-16.50",
+      slippage_fills: 6,
+    },
+    returns: { days: 25, total_return: "0.025000", volatility: "0.120000", sharpe: "1.800000", max_drawdown: "0.010000" },
+    by_bot: [
+      { key: "a", pnl: "6", trades: 2 },
+      { key: "b", pnl: "8", trades: 1 },
+    ],
+    by_strategy: [{ key: "trend_rotation", pnl: "14", trades: 3 }],
+    by_symbol: [{ key: "BTC/USD", pnl: "14", trades: 3 }],
+    by_market: [{ key: "crypto", pnl: "14", trades: 3 }],
+    monthly: [
+      { month: "2026-10", ret: "0.150000" },
+      { month: "2026-11", ret: "-0.020000" },
+    ],
+    rolling_sharpe: [{ day: "2026-11-30", value: "1.200000" }],
+    exposure: [{ market: "crypto", value: "150", share: "1.000000" }],
+    correlation: { bots: ["a", "b"], matrix: [["1.000000", "0.250000"], ["0.250000", null]] },
     ...over,
   };
 }

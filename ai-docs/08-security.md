@@ -35,6 +35,7 @@ Tradex controls real money, so security is part of the design, not a final pass.
 - The risk engine's **hard caps live in code**. Not even a hijacked dashboard can push limits past them.
 - HTTPS everywhere (TLS via Caddy/Let's Encrypt), secure cookies, CSRF protection, strict CORS, security headers, and input validation on every endpoint (Pydantic).
 - Dashboard (spec 011): same-origin `/api` so `SameSite=Strict` session cookies work; per-request CSP (`script-src 'self'` + nonce + one pinned hash, no `'unsafe-inline'` scripts, `frame-ancestors 'none'`); research text rendered as text only; `X-Forwarded-For` trusted only from `TRADEX_TRUSTED_PROXIES`.
+- Dashboard II (spec 012): the browser's WebSocket uses the same origin and session cookie (Origin checked). **Public market data:** the API fetches Alpaca's public crypto endpoints with **no keys** (a test asserts no auth header), only for symbols in `instruments`, with a 2 s cache, a 1 MB response cap, a per-session rate limit and `503` on failure; the data is shown, never traded on, and the CSP stays `connect-src 'self'`. **CSV exports** need a session and prefix cells starting with `= + - @` (formula injection). Bot params, research text and audit payloads are rendered as text.
 - Optional (recommended): put the dashboard behind **Cloudflare Access or Tailscale**, so it isn't on the public internet at all.
 
 ### 2.4 Telegram

@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 import { ReauthProvider } from "@/components/auth/reauth-provider";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { HaltButton } from "@/components/controls/controls";
+import { LiveBanner, LiveProvider } from "@/components/live/live-provider";
 import { NAV_ITEMS } from "@/lib/navigation";
 
 import { Sidebar } from "./sidebar";
@@ -13,7 +15,8 @@ interface AppShellProps {
 
 /**
  * Page frame: brand, paper-trading badge, sidebar navigation, sign-out and the main content area.
- * The re-authentication prompt lives here so any page can ask for a fresh code.
+ * The re-authentication prompt, the live connection (one WebSocket per tab) and the kill switch
+ * live here, so every page has them.
  */
 export function AppShell({ children, activeHref = "/" }: AppShellProps) {
   return (
@@ -31,7 +34,15 @@ export function AppShell({ children, activeHref = "/" }: AppShellProps) {
         </div>
       </aside>
       <main className="flex-1 p-6 md:p-10">
-        <ReauthProvider>{children}</ReauthProvider>
+        <LiveProvider>
+          <ReauthProvider>
+            <div className="mb-4 flex justify-end">
+              <HaltButton />
+            </div>
+            <LiveBanner />
+            {children}
+          </ReauthProvider>
+        </LiveProvider>
       </main>
     </div>
   );

@@ -27,6 +27,10 @@ def gate(mode: TradingMode = TradingMode.PAPER, **kw: object) -> RiskGate:
     )
 
 
+def test_the_gate_shows_its_limits_read_only() -> None:
+    assert gate().profile is P  # published for the dashboard's health panel (spec 012)
+
+
 def test_approved_entry_reserves_exposure_and_cash() -> None:
     g = gate()
     d = g.evaluate_and_reserve(entry(), portfolio(), market())
@@ -189,6 +193,9 @@ def test_bots_are_managed_under_the_gate_lock() -> None:
     g.upsert_bot(bot("b2", allocation="60000"))
     with pytest.raises(BotConfigError):  # 40k + 60k + 1 > 100k
         g.upsert_bot(bot("b3", allocation="1"))
+    g.remove_bot("b2")  # deleting frees its allocation (spec 013)
+    assert g.bot("b2") is None
+    g.upsert_bot(bot("b2", allocation="60000"))  # the freed 60k fits again
     g.set_bot_paused("b1", True)
     paused = g.bot("b1")
     assert paused is not None

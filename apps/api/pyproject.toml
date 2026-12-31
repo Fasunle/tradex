@@ -13,6 +13,8 @@ dependencies = [
     "argon2-cffi>=23.1",
     "pyotp>=2.9",
     "cryptography>=44",
+    "numpy>=2.1",  # health bands: bootstrap statistics (ADR 0002 floats)
+    "httpx>=0.28",  # public crypto market data, no keys (spec 012 D1)
 ]
 
 [tool.uv.sources]

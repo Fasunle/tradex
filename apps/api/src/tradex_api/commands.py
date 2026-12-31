@@ -3,8 +3,8 @@ and inserts a row; the engine runs it through the risk gate, OMS and capital boo
 
 Every command needs an ``Idempotency-Key``: a replay returns the first command (a replay with
 a different kind is refused). Commands that always raise risk are refused here without a
-re-authenticated session; the engine checks the conditional ones (raising autonomy or an
-allocation) against current values, and re-checks everything.
+re-authenticated session; the bots router does the same for conditional raises (autonomy or an
+allocation above the stored value). The engine re-checks everything against current values.
 """
 
 from __future__ import annotations

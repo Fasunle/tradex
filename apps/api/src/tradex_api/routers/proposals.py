@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from tradex_api import queries
 from tradex_api.auth.deps import Ctx, current_session
 from tradex_api.commands import Submit
-from tradex_api.routers.common import ACCEPTED, Limit
+from tradex_api.routers.common import ACCEPTED, BotIdQuery, Limit
 from tradex_api.schemas import CommandOut, ProposalOut
 from tradex_db.commands import CommandKind
 
@@ -29,9 +29,11 @@ class RejectIn(BaseModel):
 
 
 @router.get("", response_model=list[ProposalOut])
-def list_proposals(ctx: Ctx, status: Status = None, limit: Limit = 100) -> list[ProposalOut]:
+def list_proposals(
+    ctx: Ctx, status: Status = None, bot_id: BotIdQuery = None, limit: Limit = 100
+) -> list[ProposalOut]:
     """Pending first, each with the risk decision and the research thesis behind it."""
-    return queries.proposals(ctx.db, status=status, limit=limit)
+    return queries.proposals(ctx.db, status=status, bot_id=bot_id, limit=limit)
 
 
 @router.post("/{proposal_id}/approve", status_code=ACCEPTED)
