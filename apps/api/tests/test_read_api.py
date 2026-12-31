@@ -12,6 +12,7 @@ from tradex_api.queries import bot_analytics
 from tradex_api.schemas import FillOut
 from tradex_api.testing import T0, Rig
 from tradex_core.market import AssetClass
+from tradex_db.commands import CommandStatus
 from tradex_db.models import (
     Bot,
     BotStatus,
@@ -24,6 +25,7 @@ from tradex_db.models import (
     ProposalRow,
     ResearchReportRow,
 )
+from tradex_db.paper_test import SNAPSHOT_KEY, TEST_BOT
 
 D = Decimal
 BOT = "crypto-mr"
@@ -323,6 +325,18 @@ def test_bots_carry_their_money_summary(seeded: Rig) -> None:
     assert bots["eq-trend"]["unrealized_pnl"] is None  # nothing held, nothing to mark
 
 
+def test_bots_carry_their_loss_limits(seeded: Rig) -> None:
+    bots = {b["id"]: b for b in seeded.client.get("/bots").json()}
+    limits = {k: D(v) for k, v in bots[BOT]["limits"].items()}
+    assert limits == {
+        "stop_loss": D("0.01"),
+        "risk_per_trade": D("0.005"),
+        "daily_loss": D("0.02"),
+        "max_loss": D("0.10"),
+    }
+    assert bots[BOT]["losses"] is None  # the engine hasn't published any yet
+
+
 def test_positions_show_stop_distance_time_in_trade_and_thesis(seeded: Rig) -> None:
     with Session(seeded.db) as s, s.begin():
         s.add_all([_order("b3", "buy", "0.02", 10), _fill("f5", "b3", "0.02", "50000", 10)])
@@ -488,6 +502,58 @@ def test_analytics_from_fills(seeded: Rig) -> None:
     assert D(stats["gross_loss"]) == D(12)
     assert D(stats["profit_factor"]) == D(38) / D(12)
     assert D(stats["max_drawdown"]) == D(12)
+
+
+def test_test_trades_stay_out_of_the_bots_numbers(seeded: Rig) -> None:
+    buy, sell = _order("t1", "buy", "1", 4), _order("t2", "sell", "1", 5)
+    buy.bot_id = sell.bot_id = TEST_BOT
+    with Session(seeded.db) as s, s.begin():
+        s.add_all([buy, sell])
+        s.flush()
+        s.add_all([_fill("tf1", "t1", "1", "100", 4), _fill("tf2", "t2", "1", "99", 5)])
+    assert [b["bot_id"] for b in seeded.client.get("/analytics/bots").json()] == [BOT]
+    assert TEST_BOT not in [b["id"] for b in seeded.client.get("/bots").json()]
+    assert len(seeded.client.get("/fills").json()) == 6  # still in the account's own records
+
+
+def test_a_bot_shows_its_test_trade_and_its_last_check(seeded: Rig) -> None:
+    detail = seeded.client.get(f"/bots/{BOT}").json()
+    assert detail["test_trade"] is None
+    assert detail["last_check"] is None
+    step = {"at": T0.isoformat(), "text": "Bought 0.0004 BTC/USD", "ok": True}
+    seeded.ctx.snapshots.put(
+        SNAPSHOT_KEY,
+        {
+            "id": "x",
+            "bot_id": BOT,
+            "symbol": "BTC/USD",
+            "proposal_id": "p-new",
+            "started_at": T0,
+            "stage": "protecting",
+            "since": T0,
+            "steps": [step],
+            "sells": 0,
+        },
+        T0,
+    )
+
+    def check(key: str, status: CommandStatus, symbol: str) -> None:
+        r = seeded.client.post(f"/bots/{BOT}/run", headers=seeded.command_headers(key))
+        assert r.status_code == 202
+        seeded.ctx.commands.claim(seeded.clock.now())
+        result = {"bot_id": BOT, "checked": {symbol: "no signal"}, "prices_to": None}
+        seeded.ctx.commands.finish(r.json()["id"], status, result, seeded.clock.now())
+
+    check("check-key-1", CommandStatus.DONE, "BTC/USD")
+    check("check-key-2", CommandStatus.FAILED, "ETH/USD")
+    detail = seeded.client.get(f"/bots/{BOT}").json()
+    assert detail["test_trade"]["stage"] == "protecting"
+    assert detail["test_trade"]["proposal_id"] == "p-new"
+    assert [s["text"] for s in detail["test_trade"]["steps"]] == ["Bought 0.0004 BTC/USD"]
+    assert detail["last_check"]["checked"] == {"BTC/USD": "no signal"}  # not the failed one
+    other = seeded.client.get("/bots/eq-trend").json()
+    assert other["test_trade"] is None
+    assert other["last_check"] is None
 
 
 def _fill_out(fid: str, side: str, qty: str, price: str, minute: int, *, coid: str) -> FillOut:

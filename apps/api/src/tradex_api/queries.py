@@ -24,6 +24,7 @@ from tradex_api.schemas import (
     CommandOut,
     FillOut,
     LedgerEntryOut,
+    LossLimitsOut,
     OrderOut,
     PortfolioOut,
     PositionOut,
@@ -50,6 +51,7 @@ from tradex_db.models import (
     ResearchReportRow,
 )
 from tradex_db.snapshot_store import Snapshot
+from tradex_risk.limits import LOSS_CEILINGS
 
 ZERO = Decimal(0)
 STALE_AFTER = timedelta(minutes=3)  # the engine publishes every minute
@@ -257,6 +259,8 @@ def _bot(
         allocation_used=sum((p.quantity * p.average_price for p in mine), start=ZERO),
         unrealized_pnl=_total_if_known([p.unrealized_pnl for p in mine]),
         realized_pnl=realized.get(row.name, ZERO),
+        limits=LossLimitsOut(**{name: getattr(row, name) for name in LOSS_CEILINGS}),
+        losses=live.get("losses"),
     )
 
 

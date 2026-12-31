@@ -34,7 +34,8 @@ export interface paths {
         };
         /**
          * Bot Analytics
-         * @description Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown.
+         * @description Per bot, from fills: trades, win rate, realized P&L, profit factor, max drawdown. Without
+         *     test trades (spec 016): they say nothing about a strategy.
          */
         get: operations["bot_analytics_analytics_bots_get"];
         put?: never;
@@ -232,7 +233,8 @@ export interface paths {
         put?: never;
         /**
          * Create Bot
-         * @description Create a bot: paused, autonomy L1. A non-zero allocation needs re-authentication.
+         * @description Create a bot: paused, autonomy L1. A non-zero allocation, or a loss limit above
+         *     its default, needs re-authentication.
          */
         post: operations["create_bot_bots_post"];
         delete?: never;
@@ -282,7 +284,8 @@ export interface paths {
         head?: never;
         /**
          * Update Bot
-         * @description Change params, autonomy or allocation. Raising autonomy/allocation needs re-auth.
+         * @description Change params, autonomy, allocation or loss limits. Anything that raises risk needs
+         *     re-authentication.
          */
         patch: operations["update_bot_bots__bot_id__patch"];
         trace?: never;
@@ -338,9 +341,50 @@ export interface paths {
         put?: never;
         /**
          * Resume Bot
-         * @description Resume a paused (or crashed) bot.
+         * @description Resume a paused or crashed bot. One halted by its maximum loss needs a reason.
          */
         post: operations["resume_bot_bots__bot_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bots/{bot_id}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Bot
+         * @description Run the bot's normal market check now. The result says why it did or didn't trade.
+         */
+        post: operations["run_bot_bots__bot_id__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bots/{bot_id}/test-trade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Test Trade
+         * @description Start a small test trade (paper money only): it waits for your approval, buys, checks the
+         *     stop loss and sells. Its progress is ``test_trade`` on the bot.
+         */
+        post: operations["start_test_trade_bots__bot_id__test_trade_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1193,6 +1237,7 @@ export interface components {
              * @enum {string}
              */
             asset_class: "equity" | "crypto";
+            limits?: components["schemas"]["LossLimitsIn"];
             /**
              * Max Positions
              * @default 5
@@ -1223,6 +1268,9 @@ export interface components {
             crashed: string | null;
             /** Id */
             id: string;
+            last_check: components["schemas"]["MarketCheckOut"] | null;
+            limits: components["schemas"]["LossLimitsOut"];
+            losses: components["schemas"]["BotLossesOut"] | null;
             /** Max Open Positions */
             max_open_positions: number;
             /** Open Positions */
@@ -1243,6 +1291,7 @@ export interface components {
             status: string;
             /** Strategy */
             strategy: string;
+            test_trade: components["schemas"]["TestTradeOut"] | null;
             /** Unrealized Pnl */
             unrealized_pnl: string | null;
         };
@@ -1285,6 +1334,24 @@ export interface components {
             /** Z */
             z: string | null;
         };
+        /**
+         * BotLossesOut
+         * @description What a bot has lost against its limits, in money, as of the engine's last check.
+         */
+        BotLossesOut: {
+            /** Blocked */
+            blocked: string | null;
+            /** From Peak */
+            from_peak: string;
+            /** From Peak Limit */
+            from_peak_limit: string;
+            /** Halted */
+            halted: boolean;
+            /** Today */
+            today: string;
+            /** Today Limit */
+            today_limit: string;
+        };
         /** BotOut */
         BotOut: {
             /** Allocation */
@@ -1301,6 +1368,8 @@ export interface components {
             crashed: string | null;
             /** Id */
             id: string;
+            limits: components["schemas"]["LossLimitsOut"];
+            losses: components["schemas"]["BotLossesOut"] | null;
             /** Max Open Positions */
             max_open_positions: number;
             /** Open Positions */
@@ -1327,6 +1396,7 @@ export interface components {
             allocation?: number | string | null;
             /** Autonomy */
             autonomy?: number | null;
+            limits?: components["schemas"]["LossLimitsIn"] | null;
             /** Params */
             params?: {
                 [key: string]: unknown;
@@ -1737,6 +1807,51 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * LossLimitsIn
+         * @description How much the bot may lose, as fractions (0.01 = 1%). Always all four.
+         */
+        LossLimitsIn: {
+            /** Daily Loss */
+            daily_loss: number | string;
+            /** Max Loss */
+            max_loss: number | string;
+            /** Risk Per Trade */
+            risk_per_trade: number | string;
+            /** Stop Loss */
+            stop_loss: number | string;
+        };
+        /**
+         * LossLimitsOut
+         * @description How much a bot may lose, as fractions (spec 015).
+         */
+        LossLimitsOut: {
+            /** Daily Loss */
+            daily_loss: string;
+            /** Max Loss */
+            max_loss: string;
+            /** Risk Per Trade */
+            risk_per_trade: string;
+            /** Stop Loss */
+            stop_loss: string;
+        };
+        /**
+         * MarketCheckOut
+         * @description What the bot's last "Run now" found (spec 016).
+         */
+        MarketCheckOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Checked */
+            checked: {
+                [key: string]: string;
+            };
+            /** Prices To */
+            prices_to: string | null;
+        };
         /** MarketHealthOut */
         MarketHealthOut: {
             /** Asset Class */
@@ -2100,6 +2215,40 @@ export interface components {
             label: string;
             /** Start */
             start: string;
+        };
+        /**
+         * TestTradeOut
+         * @description The bot's current or last test trade (spec 016).
+         */
+        TestTradeOut: {
+            /** Proposal Id */
+            proposal_id: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "approval" | "buying" | "protecting" | "selling" | "done" | "failed" | "stuck";
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Steps */
+            steps: components["schemas"]["TestTradeStepOut"][];
+            /** Symbol */
+            symbol: string;
+        };
+        /** TestTradeStepOut */
+        TestTradeStepOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Ok */
+            ok: boolean;
+            /** Text */
+            text: string;
         };
         /** TradeStatsOut */
         TradeStatsOut: {
@@ -2759,6 +2908,78 @@ export interface operations {
                 "application/json": components["schemas"]["ResumeIn"] | null;
             };
         };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_bot_bots__bot_id__run_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique per command (e.g. a UUID); a replay returns the first command. */
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string | null;
+                "X-Reauth-TOTP"?: string | null;
+            };
+            path: {
+                bot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommandOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_test_trade_bots__bot_id__test_trade_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique per command (e.g. a UUID); a replay returns the first command. */
+                "Idempotency-Key": string;
+                "X-CSRF-Token"?: string | null;
+                "X-Reauth-TOTP"?: string | null;
+            };
+            path: {
+                bot_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             202: {

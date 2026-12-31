@@ -23,6 +23,7 @@ from tradex_engine import cli, engine_cli
 from tradex_engine.cli import main
 from tradex_engine.engine_cli import EngineDeps
 from tradex_engine.events import FanOutEvents, LogEventSink, RedisEventSink
+from tradex_engine.execution_store import SqlLedgerStore, SqlTransferLog
 from tradex_engine.execution_wiring import ExecutionConfigError
 from tradex_engine.market_view import EquityTracker, StoreMarketView
 from tradex_engine.orchestration_store import (
@@ -202,6 +203,7 @@ def test_schedule_registers_every_job_without_overlap() -> None:
         "daily_summary",
         "process_commands",
         "publish_state",
+        "advance_test_trade",
     }
     for job in sched.jobs.values():
         assert job["max_instances"] == 1
@@ -266,6 +268,19 @@ def test_runtime_l2_cycle_places_a_protected_order(db: Engine) -> None:
     assert summary["positions"] == {"BTC/USD": str(filled.filled_quantity)}
 
 
+def test_first_start_books_the_opening_balance_and_a_restart_does_not_repeat_it(db: Engine) -> None:
+    events = RecordingEvents()
+    for _ in range(2):
+        rt = runtime(db, SimulatedBroker(clock=lambda: TUESDAY, cash=D(100_000)), events=events)
+        rt.startup()
+    stored = SqlLedgerStore(db).load("sim")
+    assert [g.memo for g in stored] == ["opening balance"]
+    assert rt.book.balances().vault.amount == D(100_000)
+    assert rt.book.trading_capital == 0
+    assert events.kinds().count("opening_balance") == 1
+    assert SqlTransferLog(db).all("sim") == []  # returns must not read it as new money
+
+
 def test_runtime_l1_queues_and_restart_expires_pending(db: Engine) -> None:
     seed(db, autonomy=1)
     broker = SimulatedBroker(clock=lambda: TUESDAY, cash=D(10_000))
@@ -303,7 +318,7 @@ def test_run_command_starts_the_scheduler(db: Engine) -> None:
     assert code == 0
     assert sched.started
     assert "engine started (paper): 1 bot(s), trading capital 10000" in out.getvalue()
-    assert len(sched.jobs) == 9
+    assert len(sched.jobs) == 10
 
 
 def test_run_refuses_unsafe_keys_and_missing_config(db: Engine) -> None:

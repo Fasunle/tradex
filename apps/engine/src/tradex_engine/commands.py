@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
@@ -21,11 +21,11 @@ from tradex_db.audit_store import SqlAuditLog
 from tradex_db.commands import ALWAYS_SENSITIVE, Command, CommandKind, CommandStatus
 from tradex_db.models import Bot as BotRow
 from tradex_db.models import BotStatus
+from tradex_db.paper_test import TEST_BOT
 from tradex_engine.orchestration_store import (
     bot_has_history,
     bot_row,
     insert_bot,
-    load_bots,
     remove_bot_row,
     update_bot,
 )
@@ -34,6 +34,7 @@ from tradex_execution.simulated import SimulatedBroker
 from tradex_orchestrator.snapshot import holdings
 from tradex_quant.strategies import REGISTRY
 from tradex_risk.bots import Bot, BotConfigError
+from tradex_risk.limits import LOSS_CEILINGS, LossLimits
 
 if TYPE_CHECKING:
     from tradex_engine.runtime import Runtime
@@ -59,6 +60,14 @@ def _decimal(payload: Mapping[str, Any], key: str) -> Decimal:
     return value
 
 
+def _loss_limits(given: Mapping[str, Any], base: LossLimits) -> LossLimits:
+    """``base`` with the given limits replaced; the ceilings are checked by ``LossLimits``."""
+    unknown = set(given) - set(LOSS_CEILINGS)
+    if unknown:
+        raise CommandError(f"unknown limits: {', '.join(sorted(unknown))}")
+    return replace(base, **{name: _decimal(given, name) for name in given})
+
+
 def _text(payload: Mapping[str, Any], key: str) -> str:
     value = payload.get(key)
     if not isinstance(value, str) or not value.strip():
@@ -79,10 +88,13 @@ class CommandProcessor:
             CommandKind.UPDATE_BOT_PARAMS: self._update_params,
             CommandKind.SET_AUTONOMY: self._set_autonomy,
             CommandKind.SET_ALLOCATION: self._set_allocation,
+            CommandKind.SET_LOSS_LIMITS: self._set_loss_limits,
             CommandKind.PAUSE_BOT: self._pause,
             CommandKind.RESUME_BOT: self._resume,
             CommandKind.FLATTEN_BOT: self._flatten_bot,
             CommandKind.DELETE_BOT: self._delete_bot,
+            CommandKind.RUN_BOT: self._run_bot,
+            CommandKind.TEST_TRADE: self._test_trade,
             CommandKind.HALT: self._halt,
             CommandKind.REARM: self._rearm,
             CommandKind.RESET_RECONCILIATION: self._reset_reconciliation,
@@ -166,7 +178,7 @@ class CommandProcessor:
         return bot_id, bot
 
     def _reload(self) -> None:
-        self.runtime.bots = load_bots(self.runtime.db)
+        self.runtime.reload_bots()
 
     def _create_bot(self, command: Command) -> dict[str, Any]:
         p = command.payload
@@ -186,9 +198,20 @@ class CommandProcessor:
         if existing is not None or self.runtime.gate.bot(name):
             raise CommandError(f"a bot named {name!r} already exists")
         max_positions = int(p.get("max_positions", 5))
+        limits = _loss_limits(p.get("limits") or {}, LossLimits())
+        if limits.looser_than(LossLimits()):
+            self._require_reauth(command)
         # The gate checks allocations against trading capital before anything is stored.
         self.runtime.gate.upsert_bot(
-            Bot(name, strategy, frozenset({asset_class}), allocation, max_positions, paused=True)
+            Bot(
+                name,
+                strategy,
+                frozenset({asset_class}),
+                allocation,
+                max_positions,
+                paused=True,
+                limits=limits,
+            )
         )
         insert_bot(
             self.runtime.db,
@@ -202,9 +225,11 @@ class CommandProcessor:
                 autonomy_level=1,
                 status=BotStatus.PAUSED,
                 params=dict(p.get("params") or {}),
+                **asdict(limits),
             ),
         )
         self._reload()
+        self.runtime.check_losses()
         return {"bot_id": name, "status": "paused", "autonomy": 1}
 
     def _update_params(self, command: Command) -> dict[str, Any]:
@@ -237,7 +262,21 @@ class CommandProcessor:
         self.runtime.gate.upsert_bot(replace(bot, allocation=allocation))  # capital check
         update_bot(self.runtime.db, bot_id, allocation=allocation)
         self._reload()
+        self.runtime.check_losses()  # the limits are shares of the allocation
         return {"bot_id": bot_id, "allocation": str(allocation), "previous": str(bot.allocation)}
+
+    def _set_loss_limits(self, command: Command) -> dict[str, Any]:
+        """Tightening is instant and enforced at once; loosening any limit needs a code."""
+        bot_id, bot = self._bot(command)
+        current = bot.limits or LossLimits()
+        limits = _loss_limits(command.payload.get("limits") or {}, current)
+        if limits.looser_than(current):
+            self._require_reauth(command)
+        self.runtime.gate.upsert_bot(replace(bot, limits=limits))
+        update_bot(self.runtime.db, bot_id, **asdict(limits))
+        self._reload()
+        self.runtime.check_losses()
+        return {"bot_id": bot_id, "limits": {k: str(v) for k, v in asdict(limits).items()}}
 
     def _pause(self, command: Command) -> dict[str, Any]:
         bot_id, _ = self._bot(command)
@@ -252,15 +291,38 @@ class CommandProcessor:
 
     def _resume(self, command: Command) -> dict[str, Any]:
         bot_id, _ = self._bot(command)
+        losses = self.runtime.losses
+        state = losses.state(bot_id)
+        if state is not None and state.halted:
+            _text(command.payload, "reason")  # a written reason, not the default
+            losses.resume(bot_id)
         reason = str(command.payload.get("reason") or DEFAULT_RESUME_REASON)
         self.runtime.supervisor.resume(bot_id, reason)  # clears a crash halt, if any
         self._set_paused(bot_id, paused=False)
+        self.runtime.check_losses()
         return {"bot_id": bot_id, "status": "running"}
 
     def _flatten_bot(self, command: Command) -> dict[str, Any]:
         bot_id, _ = self._bot(command)
         self._set_paused(bot_id, paused=True)
         return {"bot_id": bot_id, **self._flatten({bot_id}, key=command.id)}
+
+    def _run_bot(self, command: Command) -> dict[str, Any]:
+        """The bot's normal market check, now, with a reason per instrument (spec 016)."""
+        bot_id, _ = self._bot(command)
+        result = self.runtime.run_bot(bot_id)
+        return {
+            "bot_id": bot_id,
+            "checked": result.checked,
+            "prices_to": None if result.prices_to is None else result.prices_to.isoformat(),
+        }
+
+    def _test_trade(self, command: Command) -> dict[str, Any]:
+        """Start a small paper trade that checks the whole order path (spec 016)."""
+        bot_id, bot = self._bot(command)
+        if AssetClass.CRYPTO not in bot.asset_classes:
+            raise CommandError("test trades only work for crypto bots")
+        return {"bot_id": bot_id, **self.runtime.tests.start(bot_id)}
 
     def _delete_bot(self, command: Command) -> dict[str, Any]:
         """Delete a bot that holds nothing (spec 013): off the gate (its allocation stops
@@ -279,6 +341,7 @@ class CommandProcessor:
         else:
             remove_bot_row(rt.db, bot_id)
         rt.supervisor.forget(bot_id)
+        rt.losses.forget(bot_id)
         self._reload()
         result = {"bot_id": bot_id, "archived": archived, "released": str(row.allocation)}
         self.audit.append(command.actor, "bot_deleted", result, rt.clock.now())
@@ -300,10 +363,13 @@ class CommandProcessor:
             raise CommandError("the bot has a pending proposal: approve or reject it first")
 
     def _flatten(self, bot_ids: set[str], *, key: str) -> dict[str, Any]:
-        """Cancel the bots' working orders (entries and protective stops: a resting stop holds
-        the shares, so the broker would refuse the exit), then sell every holding at a banded
-        limit. Exits that can't be built are reported, not hidden."""
+        """Reject the bots' waiting proposals, cancel their working orders (entries and
+        protective stops: a resting stop holds the shares, so the broker would refuse the exit),
+        then sell every holding at a banded limit. Exits that can't be built are reported, not
+        hidden."""
         rt = self.runtime
+        for bot_id in bot_ids:  # an approval after this must not buy again
+            rt.queue.reject_for_bot(bot_id, "the bot was flattened")
         orders = rt.oms.orders()
         cancelled: list[str] = []
         failed_cancels: list[str] = []
@@ -355,7 +421,7 @@ class CommandProcessor:
     def _halt(self, command: Command) -> dict[str, Any]:
         reason = _text(command.payload, "reason")
         self.runtime.gate.kill(f"manual: {reason}")
-        bots = {b.bot.id for b in self.runtime.bots}
+        bots = {b.bot.id for b in self.runtime.bots} | {TEST_BOT}
         return {"halted": True, **self._flatten(bots, key=command.id)}
 
     def _rearm(self, command: Command) -> dict[str, Any]:

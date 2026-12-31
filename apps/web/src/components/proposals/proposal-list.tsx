@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
-import { formatMoney, formatQty } from "@/lib/format";
+import { botLabel, formatMoney, formatQty } from "@/lib/format";
 import type { Proposal } from "@/lib/server-api";
 
 import { ProposalActions } from "./proposal-actions";
@@ -29,7 +29,7 @@ export function ProposalRow({ proposal: p, now }: { proposal: Proposal; now: Dat
           ) : null}
         </div>
         <p className="text-sm text-zinc-400">
-          {p.bot_id} · entry ~{formatMoney(p.entry_price)} · stop {formatMoney(p.stop)}
+          {botLabel(p.bot_id)} · entry ~{formatMoney(p.entry_price)} · stop {formatMoney(p.stop)}
           {pending ? ` · expires in ${left} min` : p.decided_by ? ` · by ${p.decided_by}` : ""}
         </p>
         <p className="text-sm text-zinc-500">{p.detail}</p>

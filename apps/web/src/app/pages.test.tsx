@@ -29,6 +29,7 @@ vi.mock("@/components/crypto/crypto-sections", () => ({
   CryptoIndex: () => <p>crypto list</p>,
   CryptoFromParams: () => <p>crypto screen</p>,
 }));
+vi.mock("@/components/capital/funding-notice", () => ({ FundingNotice: () => null }));
 vi.mock("@/components/audit/audit-section", () => ({ AuditFromSearch: () => <p>audit</p> }));
 vi.mock("@/components/controls/controls-section", () => ({ ControlsSection: () => <p>controls</p> }));
 vi.mock("@/components/goals/goals-loader", () => ({ GoalsLoader: vi.fn(() => <p>wizard</p>) }));

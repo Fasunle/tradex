@@ -6,6 +6,8 @@ Timeline rules (no lookahead):
   with slippage against us and commission.
 - Stops are checked on every bar after entry, including the entry bar (a bracket order sits at
   the broker from the fill). A gap through the stop fills at the open.
+- With loss limits (spec 015) the backtest plays one bot whose allocation is its highest equity:
+  its stop, size, daily and maximum loss work as in paper. Nobody resumes a halted backtest.
 - Accounting is Decimal; cash never goes negative (buys are trimmed to what cash allows).
 """
 
@@ -23,6 +25,8 @@ from tradex_core.money import PositionSide, round_down_to_step, round_stop_price
 from tradex_quant.regime import RISK_ON, RegimeModel, RegimeState
 from tradex_quant.series import PriceSeries
 from tradex_quant.strategy import Direction, MarketContext, Signal, Strategy
+from tradex_risk.limits import LossLimits
+from tradex_risk.loss_state import LossState, assess
 
 # Backtest-only lot/tick defaults when the venue's rules aren't stored (recorded as assumptions).
 DEFAULT_SPECS = {
@@ -41,6 +45,7 @@ class BacktestConfig:
     regime_model: RegimeModel | None = None  # None: no regime filter
     start: datetime | None = None  # first decision time (history before it is warm-up)
     end: datetime | None = None
+    limits: LossLimits | None = None  # the bot's own loss limits (spec 015)
 
     def __post_init__(self) -> None:
         if self.initial_cash <= 0:
@@ -130,6 +135,7 @@ class Simulator:
         self._costs = Decimal(0)
         self._notional = Decimal(0)
         self._known = dict.fromkeys(self._series, 0)
+        self._losses: LossState | None = None
 
     def _spec(self, ref: InstrumentRef) -> InstrumentSpec:
         if ref in self._cfg.specs:
@@ -145,7 +151,7 @@ class Simulator:
             for ref, i in completed:
                 self._on_bar(ref, i)
             if self._cfg.start is None or t >= self._cfg.start:
-                self._decide(t)
+                self._decide(t, may_enter=self._within_loss_limits(t))
                 self._curve.append(self._mark(t))  # the measured period starts with decisions
         self._close_all()
         ppy = max(s.periods_per_year for s in self._series.values())
@@ -201,6 +207,8 @@ class Simulator:
         spec = self._specs[ref]
         price = cost.buy_price(reference)
         qty = min(order.quantity, self._affordable(cost, price, spec.lot_step))
+        stop = self._stop(order.signal, price, spec)
+        qty = self._within_risk(qty, price, stop, spec)
         if qty <= 0:
             return
         notional = qty * price
@@ -208,7 +216,6 @@ class Simulator:
         self._cash -= notional + fee
         self._costs += fee + qty * (price - reference)
         self._notional += notional
-        stop = self._stop(order.signal, price, spec)
         horizon = order.signal.horizon_bars if order.signal else None
         self._positions[ref] = _Position(qty, price, ts, fee, stop, horizon)
 
@@ -223,12 +230,46 @@ class Simulator:
             return Decimal(0)
         return round_down_to_step(notional / price, lot_step)
 
-    @staticmethod
-    def _stop(signal: Signal | None, fill: Decimal, spec: InstrumentSpec) -> Decimal | None:
-        if signal is None or signal.stop_hint is None:
-            return None
-        stop = round_stop_price(signal.stop_hint, spec.tick_size, PositionSide.LONG)
-        return stop if stop < fill else None  # a stop at/above the fill would exit instantly
+    def _stop(self, signal: Signal | None, fill: Decimal, spec: InstrumentSpec) -> Decimal | None:
+        """The highest of the strategy's stop and the bot's own; a stop at or above the fill
+        would exit instantly, so it's ignored."""
+        levels = [signal.stop_hint] if signal is not None and signal.stop_hint is not None else []
+        if self._cfg.limits is not None:
+            levels.append(fill * (1 - self._cfg.limits.stop_loss))
+        stops = [round_stop_price(x, spec.tick_size, PositionSide.LONG) for x in levels]
+        return max((s for s in stops if s < fill), default=None)
+
+    def _within_risk(
+        self, qty: Decimal, price: Decimal, stop: Decimal | None, spec: InstrumentSpec
+    ) -> Decimal:
+        """At most the quantity that loses the risk per trade at the stop."""
+        if self._cfg.limits is None:
+            return qty
+        if stop is None:  # the tick is wider than the stop-loss: no stop, no trade
+            return Decimal(0)
+        budget = self._allocation() * self._cfg.limits.risk_per_trade
+        return min(qty, round_down_to_step(budget / (price - stop), spec.lot_step))
+
+    def _allocation(self) -> Decimal:
+        peak = self._losses.peak_pnl if self._losses is not None else Decimal(0)
+        return self._cfg.initial_cash + peak
+
+    def _within_loss_limits(self, t: datetime) -> bool:
+        """False once the day's or the maximum loss is reached: everything is then sold at the
+        next open."""
+        if self._cfg.limits is None:
+            return True
+        pnl = self._mark(t).equity - self._cfg.initial_cash
+        before = self._losses
+        self._losses = assess(self._cfg.limits, self._allocation(), before, pnl, t.date())
+        if self._losses.halted and (before is None or not before.halted):
+            self._assumptions.append(f"maximum loss reached on {t.date()}: no trades after it")
+        if self._losses.blocked is None:
+            return True
+        self._pending = {r: o for r, o in self._pending.items() if not o.buy}
+        for ref in self._positions:
+            self._pending.setdefault(ref, _Order(ref, False, Decimal(0), t, "loss limit"))
+        return False
 
     def _sell(self, ref: InstrumentRef, reference: Decimal, ts: datetime, reason: str) -> None:
         pos = self._positions.pop(ref)
@@ -255,7 +296,7 @@ class Simulator:
         )
 
     # -- decisions ---------------------------------------------------------------------------
-    def _decide(self, t: datetime) -> None:
+    def _decide(self, t: datetime, *, may_enter: bool) -> None:
         visible = {
             ref: s.head(self._known[ref]) for ref, s in self._series.items() if self._known[ref]
         }
@@ -269,7 +310,7 @@ class Simulator:
                 if sig.ref in self._positions:
                     self._pending[sig.ref] = _Order(sig.ref, False, Decimal(0), t, "signal", sig)
                 continue
-            if sig.ref in self._positions:
+            if sig.ref in self._positions or not may_enter:
                 continue
             price = self._series[sig.ref].bars[self._known[sig.ref] - 1].close
             qty = self._sizer.size(

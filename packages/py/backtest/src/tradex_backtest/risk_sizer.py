@@ -21,7 +21,7 @@ from tradex_quant.series import PriceSeries
 from tradex_risk.bots import Bot
 from tradex_risk.breakers import Breakers
 from tradex_risk.engine import RiskEngine
-from tradex_risk.limits import PRESETS, RiskLevel, RiskProfile
+from tradex_risk.limits import PRESETS, LossLimits, RiskLevel, RiskProfile
 from tradex_risk.model import Decision, Holding, Intent, MarketInfo, Portfolio, Proposal
 
 BOT_ID = "backtest"
@@ -73,6 +73,7 @@ class RiskEngineSizer:
     profile: RiskProfile = field(default_factory=lambda: PRESETS[RiskLevel.MODERATE])
     trading_capital: Decimal | None = None  # None = the whole equity is tradable
     breakers: Breakers = field(default_factory=Breakers)
+    limits: LossLimits | None = None  # the bot's own loss limits (spec 015)
     decisions: list[tuple[InstrumentRef, Decision]] = field(default_factory=list)
     _baselines: _Baselines = field(default_factory=_Baselines)
 
@@ -100,6 +101,7 @@ class RiskEngineSizer:
             frozenset({request.signal.ref.asset_class}),
             capital,
             self.profile.max_open_positions,
+            limits=self.limits,
         )
         proposal = Proposal(
             BOT_ID,

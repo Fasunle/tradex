@@ -16,10 +16,12 @@ import {
 } from "@/lib/server-api";
 
 import { AUTONOMY, BotCard, MARKETS, statusOf } from "./bot-card";
+import { BotChecks } from "./bot-checks";
 import { BotControls } from "./bot-controls";
 import { BotSettings, CreateBotForm } from "./bot-forms";
 import { BotStats, DecisionsList, FillsTable, OrdersTable } from "./bot-tables";
 import { DeleteBot } from "./delete-bot";
+import { LossLimitsForm, LossStatus } from "./loss-limits";
 
 /** Async server component: a card per bot, refreshed by live events. */
 export async function BotsOverview({ load = loadBots, health = loadHealth }: { load?: typeof loadBots; health?: typeof loadHealth }) {
@@ -94,8 +96,12 @@ export async function BotDetail({
           {b.strategy} · {MARKETS[b.asset_class] ?? b.asset_class} · {AUTONOMY[b.autonomy] ?? `L${b.autonomy}`}
         </p>
         {b.crashed ? <p className="text-sm text-red-400">Crash: {b.crashed}</p> : null}
+        {b.losses?.blocked ? <p className="text-sm text-amber-300">Not trading: {b.losses.blocked}</p> : null}
         <BotControls bot={b} />
       </header>
+      <Section title="Check that it works">
+        <BotChecks bot={b} now={new Date()} />
+      </Section>
       <Section title="Open positions">
         <PositionsTable positions={b.positions} context={{ now: new Date() }} showBot={false} />
       </Section>
@@ -113,6 +119,12 @@ export async function BotDetail({
       </Section>
       <Section title="Trade history">
         {trades.ok ? <FillsTable fills={trades.data} /> : <Failed what="trades" detail={trades.detail} />}
+      </Section>
+      <Section title="Loss limits">
+        <div className="flex flex-col gap-6">
+          <LossStatus losses={b.losses} />
+          <LossLimitsForm bot={b} />
+        </div>
       </Section>
       <Section title="Settings">
         <BotSettings bot={b} />

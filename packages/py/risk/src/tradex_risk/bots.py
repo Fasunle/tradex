@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from tradex_core.market import AssetClass
+from tradex_risk.limits import LossLimits
 
 
 class BotConfigError(ValueError):
@@ -22,6 +23,7 @@ class Bot:
     max_positions: int
     risk_per_trade: Decimal | None = None  # tighter than the profile's, if set
     paused: bool = False
+    limits: LossLimits | None = None  # its own loss limits (spec 015); the engine always sets them
 
     def __post_init__(self) -> None:
         if not self.id or not self.strategy_id:

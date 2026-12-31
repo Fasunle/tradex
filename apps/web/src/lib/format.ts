@@ -129,3 +129,13 @@ export function formatDuration(ms: number): string {
   if (hours > 0) return `${hours}h ${minutes % 60}m`;
   return `${minutes}m`;
 }
+
+const USD_AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
+
+/** A positive USD amount as typed in a form: digits with at most two decimals. */
+export const isUsdAmount = (text: string): boolean => USD_AMOUNT.test(text) && Number(text) > 0;
+
+/** The test trade's reserved bot id (spec 016) in words; every other bot by its name. */
+export function botLabel(id: string): string {
+  return id === "test:trade" ? "Test trade" : id;
+}

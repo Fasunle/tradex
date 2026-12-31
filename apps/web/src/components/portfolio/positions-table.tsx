@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDuration, formatMoney, formatPct, formatQty, signOf } from "@/lib/format";
+import { botLabel, formatDuration, formatMoney, formatPct, formatQty, signOf } from "@/lib/format";
 import type { Portfolio } from "@/lib/server-api";
 
 type Position = Portfolio["positions"][number];
@@ -44,7 +44,7 @@ export function PositionsTable({ positions, context, showBot = true }: Positions
           return (
             <TableRow key={`${p.bot_id}:${p.venue}:${p.symbol}`}>
               <TableCell className="font-medium">{p.symbol}</TableCell>
-              {showBot ? <TableCell className="text-zinc-400">{p.bot_id}</TableCell> : null}
+              {showBot ? <TableCell className="text-zinc-400">{botLabel(p.bot_id)}</TableCell> : null}
               <TableCell className="text-right tabular-nums">{formatQty(p.quantity)}</TableCell>
               <TableCell className="text-right tabular-nums">{formatMoney(p.average_price)}</TableCell>
               <TableCell className="text-right tabular-nums">{formatMoney(p.last_price)}</TableCell>

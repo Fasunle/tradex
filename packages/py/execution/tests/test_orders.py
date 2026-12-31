@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -10,6 +11,7 @@ from tradex_execution.orders import (
     build_entry,
     build_exit,
     build_protective_stop,
+    build_replacement_stop,
     client_order_id,
     protective_stop_id,
 )
@@ -94,3 +96,19 @@ def test_protective_stop() -> None:
     with pytest.raises(OrderBuildError, match="no stop"):
         build_protective_stop(bare, filled=D(1), spec=SPECS[COIN])
     assert band(COIN) == D("0.01")
+
+
+def test_replacement_stop_keeps_the_level_and_its_id_is_repeatable() -> None:
+    def build(qty: str = "0.5", stop: str = "99.001", key: str = "k", bot: str = "b1") -> Any:
+        return build_replacement_stop(
+            bot_id=bot, spec=SPECS[COIN], quantity=Decimal(qty), stop=Decimal(stop), key=key
+        )
+
+    order = build()
+    assert order.stop_price == Decimal("99.01")  # up to the tick, never down
+    assert order.limit_price == Decimal("98.01")  # 1% band below, rounded down
+    assert order.quantity == Decimal("0.5")
+    assert order.client_order_id == build().client_order_id
+    assert len({build(key=k, bot=b).client_order_id for k in "kl" for b in ("b1", "b2")}) == 4
+    with pytest.raises(OrderBuildError, match=r"^nothing to protect$"):
+        build(qty="0.00001")

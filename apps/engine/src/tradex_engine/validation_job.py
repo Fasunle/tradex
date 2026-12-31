@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from itertools import pairwise
@@ -19,7 +19,7 @@ from tradex_db.bar_store import SqlBarStore
 from tradex_engine.backtest_job import backtest_config, load_required, make_sizer
 from tradex_quant.analysis import FactorIC, factor_study, format_factor_study
 from tradex_quant.strategies import REGISTRY
-from tradex_risk.limits import RiskLevel
+from tradex_risk.limits import LossLimits, RiskLevel
 
 # Small grids on purpose: every extra combination is another chance to overfit.
 DEFAULT_GRIDS: Mapping[str, Mapping[str, Sequence[Any]]] = {
@@ -51,18 +51,21 @@ class WalkForwardRequest:
     benchmark: InstrumentRef | None
     risk_level: RiskLevel | None
     wf: WalkForwardConfig
+    limits: LossLimits | None = field(default_factory=LossLimits)  # like a new bot; None = off
 
 
 def run_walk_forward(store: SqlBarStore, req: WalkForwardRequest) -> WalkForwardResult:
     series = load_required(store, req.refs, req.timeframe)
-    config = backtest_config(store, series, cash=req.cash, benchmark=req.benchmark, start=None)
+    config = backtest_config(
+        store, series, cash=req.cash, benchmark=req.benchmark, start=None, limits=req.limits
+    )
     return walk_forward(
         REGISTRY[req.strategy_id],
         DEFAULT_GRIDS[req.strategy_id],
         series,
         config,
         wf=req.wf,
-        sizer_factory=lambda: make_sizer(req.risk_level, req.max_positions),
+        sizer_factory=lambda: make_sizer(req.risk_level, req.max_positions, req.limits),
         first=req.first,
     )
 

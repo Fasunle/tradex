@@ -10,8 +10,10 @@ All limits are fractions (``Decimal("0.01")`` = 1%) of risk capital unless noted
 from __future__ import annotations
 
 import enum
+from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
 from decimal import Decimal
+from types import MappingProxyType
 from typing import Final
 
 from tradex_core.market import AssetClass
@@ -36,9 +38,50 @@ class HardCaps:
     kill_drawdown: Decimal = Decimal("0.30")
     vol_target: Decimal = Decimal("0.25")
     max_adv_fraction: Decimal = Decimal("0.01")  # an order is at most 1% of 20-day dollar volume
+    # Ceilings for a bot's own loss limits (spec 015). Its risk per trade uses the one above.
+    bot_stop_loss: Decimal = Decimal("0.10")
+    bot_daily_loss: Decimal = Decimal("0.05")
+    bot_max_loss: Decimal = Decimal("0.30")
 
 
 HARD_CAPS: Final = HardCaps()
+
+
+class LossLimitError(ValueError):
+    """A bot's loss limit is not a positive fraction within its ceiling."""
+
+
+@dataclass(frozen=True, slots=True)
+class LossLimits:
+    """How much one bot may lose (spec 015). Fractions; every value sits within ``HARD_CAPS``.
+
+    They only ever tighten: the account's own limits and breakers still apply on top.
+    """
+
+    stop_loss: Decimal = Decimal("0.01")  # price drop from the entry that sells the position
+    risk_per_trade: Decimal = Decimal("0.005")  # of the allocation, lost if the stop is hit
+    daily_loss: Decimal = Decimal("0.02")  # of the allocation, in one UTC day
+    max_loss: Decimal = Decimal("0.10")  # of the allocation, from the bot's highest value
+
+    def __post_init__(self) -> None:
+        for name, cap in LOSS_CEILINGS.items():
+            value = getattr(self, name)
+            if not (value.is_finite() and 0 < value <= cap):
+                raise LossLimitError(f"{name} must be above 0 and at most {cap}, got {value}")
+
+    def looser_than(self, other: LossLimits) -> bool:
+        """True if any limit allows a bigger loss than ``other`` does (needs a code)."""
+        return any(getattr(self, name) > getattr(other, name) for name in LOSS_CEILINGS)
+
+
+LOSS_CEILINGS: Final[Mapping[str, Decimal]] = MappingProxyType(
+    {
+        "stop_loss": HARD_CAPS.bot_stop_loss,
+        "risk_per_trade": HARD_CAPS.risk_per_trade,
+        "daily_loss": HARD_CAPS.bot_daily_loss,
+        "max_loss": HARD_CAPS.bot_max_loss,
+    }
+)
 
 
 class RiskLevel(enum.StrEnum):

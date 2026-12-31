@@ -4,6 +4,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), refres
 vi.mock("@/components/status/system-status-loader", () => ({
   SystemStatusLoader: () => <p>status card</p>,
 }));
+vi.mock("@/components/capital/funding-notice", () => ({ FundingNotice: () => null }));
 vi.mock("@/components/portfolio/overview-sections", () => ({
   PortfolioSection: () => <p>portfolio section</p>,
   HistorySection: () => <p>history section</p>,

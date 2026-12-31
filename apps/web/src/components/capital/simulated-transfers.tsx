@@ -8,8 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { WaitOptions } from "@/lib/commands";
-
-const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
+import { isUsdAmount } from "@/lib/format";
 
 /**
  * Paper mode only: add or take out simulated cash, booked like a real transfer (deposits go to
@@ -22,7 +21,7 @@ export function SimulatedTransfers({ api, wait }: { api?: TradexClient; wait?: W
   const [error, setError] = useState<string | null>(null);
 
   function send(direction: "deposit" | "withdrawal") {
-    if (!MONEY.test(amount) || Number(amount) <= 0) return setError("Enter an amount in USD.");
+    if (!isUsdAmount(amount)) return setError("Enter an amount in USD.");
     setError(null);
     const body = { amount, memo };
     void run(

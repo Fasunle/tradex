@@ -131,6 +131,7 @@ money_globs = [
     "packages/py/execution/src/**",
     "packages/py/orchestrator/src/**",
     "packages/py/capital/src/**",
+    "apps/engine/src/tradex_engine/paper_test.py",
 ]
 
 # ---------------------------------------------------------------- mutmut (CI, Linux only)

@@ -21,7 +21,7 @@ function Card({ label, value, hint, className = "" }: { label: string; value: st
  */
 export function CapitalCards({ capital, returnExDeposits }: { capital: Capital; returnExDeposits: string | null }) {
   const total = capital.totals[0];
-  if (!total) return <p className="text-sm text-zinc-400">No money recorded yet. Deposits show up after the next reconciliation.</p>;
+  if (!total) return <p className="text-sm text-zinc-400">No money recorded yet. Start the engine with `pnpm engine`: it books your broker balance to the vault the first time.</p>;
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

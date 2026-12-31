@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  botLabel,
   formatDuration,
   formatMoney,
   formatPct,
@@ -105,4 +106,9 @@ describe("formatDuration", () => {
   ])("%i ms → %s", (ms, text) => {
     expect(formatDuration(ms)).toBe(text);
   });
+});
+
+it("names the test trade in words and other bots by name", () => {
+  expect(botLabel("test:trade")).toBe("Test trade");
+  expect(botLabel("crypto-trend")).toBe("crypto-trend");
 });

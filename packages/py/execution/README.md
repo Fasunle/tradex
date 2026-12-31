@@ -8,9 +8,11 @@ Orders, the OMS, broker adapters and reconciliation (spec 008). **Money path:** 
 | `state` | The order state machine: forward-only transitions, fills can't exceed the order, duplicate fill ids ignored, late fills after a cancel still counted |
 | `orders` | Deterministic client order ids, `build_entry` (buy limit within a price band, stop attached), `build_exit` (never more than held), `build_protective_stop` |
 | `broker` | The `Broker` interface, its errors, and `check_key_permissions` (refuses keys that can withdraw) |
-| `oms` | `OrderManager`: idempotent submit, query-before-retry, risk-gate commit/release, rate limiting, one working entry per bot and instrument, protective stops, restart recovery |
+| `oms` | `OrderManager`: idempotent submit, query-before-retry, risk-gate commit/release, rate limiting, one working entry per bot and instrument, protective stops, one sell at a time (an exit cancels the resting stop first), restart recovery |
 | `reconcile` | `Reconciler`: positions (halt entries on a mismatch above one lot step) and cash (external deposits/withdrawals fed to `CapitalBook`) |
 | `supervisor` | `BotSupervisor`: bots run concurrently; one that raises is halted alone; resume needs a written reason |
+| `positions` | What each bot holds (quantity, cost, stop, working sells) and its P&L, from our own orders |
+| `loss_guard` | `LossGuard` (spec 015): each bot's daily and maximum loss, positions below their stop, lapsed stops |
 | `ratelimit` | `TokenBucket` per venue |
 | `simulated` | `SimulatedBroker`: deterministic fills from a price feed, partial fills, brackets, injectable failures and lost responses |
 | `alpaca` | `AlpacaBroker`: Alpaca Trading API v2, **paper by default**; a live URL is refused unless `live=True` |

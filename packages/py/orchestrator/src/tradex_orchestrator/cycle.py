@@ -15,13 +15,13 @@ from typing import Protocol
 
 from tradex_core.clock import Clock
 from tradex_core.market import InstrumentRef, InstrumentSpec
-from tradex_execution.model import Order, OrderRequest
+from tradex_execution.model import Order, OrderRequest, OrderStatus
 from tradex_execution.oms import DuplicateOrderError, EventSink
 from tradex_execution.orders import OrderBuildError, build_entry, build_exit
 from tradex_orchestrator.approvals import ApprovalQueue
 from tradex_orchestrator.autonomy import Autonomy
-from tradex_orchestrator.fusion import Fused, ReportView, fuse, research_exit
-from tradex_quant.strategy import MarketContext, Strategy
+from tradex_orchestrator.fusion import Fused, ReportView, Skip, fuse, research_exit
+from tradex_quant.strategy import Explains, MarketContext, Strategy
 from tradex_risk.model import Decision, Intent, MarketInfo, Portfolio, Proposal
 
 
@@ -66,6 +66,15 @@ class CycleResult:
     queued: list[str] = field(default_factory=list)
     sent: list[str] = field(default_factory=list)  # client order ids
     logged_only: list[str] = field(default_factory=list)
+    # What happened to each instrument, in plain words ("Run now", spec 016).
+    checked: dict[str, str] = field(default_factory=dict)
+    prices_to: datetime | None = None  # start of the newest bar the strategy saw
+
+
+_NOT_BOUGHT = {
+    Skip.VETOED: "wants to buy, but research says no",
+    Skip.NO_STOP: "wants to buy, but has no stop loss level",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +115,13 @@ class TradingCycle:
         signals = bot.strategy.generate(ctx)
         portfolio = self._view.portfolio()
         held = {h.ref: h.quantity for h in portfolio.holdings if h.bot_id == bot.bot_id}
-        result = CycleResult(bot.bot_id, now, signals=len(signals))
+        result = CycleResult(
+            bot.bot_id,
+            now,
+            signals=len(signals),
+            checked=self._explain(bot.strategy, ctx),
+            prices_to=max((s.bars[-1].ts for s in ctx.series.values()), default=None),
+        )
         proposals: list[tuple[Proposal, str]] = []
         for signal in signals:
             market = self._view.market(signal.ref)
@@ -123,6 +138,8 @@ class TradingCycle:
             self._emit_signal(bot, fused)
             if fused.proposal is None:
                 result.skipped.append(f"{signal.ref.symbol}: {fused.skipped}")
+                if fused.skipped in _NOT_BOUGHT:  # else nothing to sell: keep why it isn't a buy
+                    result.checked[signal.ref.symbol] = _NOT_BOUGHT[fused.skipped]
                 continue
             proposals.append((fused.proposal, self._reason(fused)))
         signalled = {s.ref for s in signals}
@@ -151,6 +168,16 @@ class TradingCycle:
         )
         return result
 
+    @staticmethod
+    def _explain(strategy: Strategy, ctx: MarketContext) -> dict[str, str]:
+        why = strategy.explain(ctx) if isinstance(strategy, Explains) else {}
+        return {ref.symbol: why.get(ref, "no signal") for ref in ctx.series}
+
+    @staticmethod
+    def _refuse(run: _Run, symbol: str, why: object) -> None:
+        run.result.rejected.append(f"{symbol}: {why}")
+        run.result.checked[symbol] = f"not sent: {why}"
+
     def _decide(self, run: _Run, proposal: Proposal, reason: str) -> None:
         bot, result = run.bot, run.result
         market = self._view.market(proposal.ref)
@@ -168,12 +195,13 @@ class TradingCycle:
             },
         )
         if not decision.approved:
-            result.rejected.append(f"{symbol}: {decision.reason}")
+            self._refuse(run, symbol, decision.reason)
             return
         if bot.autonomy is Autonomy.L0:
             if decision.reservation_id is not None:
                 self._gate.release(decision.reservation_id)
             result.logged_only.append(symbol)
+            result.checked[symbol] = "signal only: this bot doesn't send orders (L0)"
             return
         if proposal.intent is Intent.EXIT:
             self._send_exit(run, proposal, decision, market)
@@ -186,13 +214,14 @@ class TradingCycle:
                 reason=reason,
             )
             result.queued.append(item.id)
+            result.checked[symbol] = "wants to buy: waiting for your approval"
         else:
             self._send_entry(run, proposal, decision, market)
 
     def _send_entry(
         self, run: _Run, proposal: Proposal, decision: Decision, market: MarketInfo
     ) -> None:
-        bot, result = run.bot, run.result
+        bot = run.bot
         spec = self._specs.get(proposal.ref)
         try:
             if spec is None:
@@ -203,14 +232,14 @@ class TradingCycle:
         except OrderBuildError as exc:
             if decision.reservation_id is not None:
                 self._gate.release(decision.reservation_id)
-            result.rejected.append(f"{proposal.ref.symbol}: {exc}")
+            self._refuse(run, proposal.ref.symbol, exc)
             return
         try:
             order = self._oms.submit(request)  # the OMS releases the reservation on a reject
         except DuplicateOrderError as exc:
-            result.rejected.append(f"{proposal.ref.symbol}: {exc}")
+            self._refuse(run, proposal.ref.symbol, exc)
             return
-        result.sent.append(order.client_order_id)
+        self._sent(run, order)
 
     def _send_exit(
         self, run: _Run, proposal: Proposal, decision: Decision, market: MarketInfo
@@ -229,9 +258,19 @@ class TradingCycle:
                 key=f"{result.at:%Y%m%dT%H%M%S}",  # one exit per bot, instrument and cycle
             )
         except OrderBuildError as exc:
-            result.rejected.append(f"{proposal.ref.symbol}: {exc}")
+            self._refuse(run, proposal.ref.symbol, exc)
             return
-        result.sent.append(self._oms.submit(request).client_order_id)
+        self._sent(run, self._oms.submit(request))
+
+    @staticmethod
+    def _sent(run: _Run, order: Order) -> None:
+        request = order.request
+        run.result.sent.append(order.client_order_id)
+        run.result.checked[request.ref.symbol] = (
+            f"{request.side.value} order refused: {order.detail}"
+            if order.status is OrderStatus.REJECTED
+            else f"{request.side.value} order sent for {request.quantity}"
+        )
 
     def _emit_signal(self, bot: BotRun, fused: Fused) -> None:
         self._events.emit(

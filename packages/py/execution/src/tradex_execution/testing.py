@@ -130,3 +130,14 @@ class Rig:
             quantity=Decimal(qty),
             limit_price=Decimal(limit),
         )
+
+
+def make_rig(cash: Decimal = Decimal(100_000)) -> Rig:
+    """An OMS on a simulated broker holding ``cash``, with recording doubles around it."""
+    clock, gate, store, events = StepClock(), FakeGate(), InMemoryOrderStore(), RecordingEvents()
+    broker = SimulatedBroker(clock=clock, cash=cash)
+    slept: list[float] = []
+    oms = OrderManager(
+        broker, gate, store, clock, events, specs=SPECS, sleep=slept.append, attempts=3
+    )
+    return Rig(broker, gate, store, events, clock, oms, slept)

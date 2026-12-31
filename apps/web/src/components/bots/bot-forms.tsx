@@ -12,6 +12,7 @@ import type { WaitOptions } from "@/lib/commands";
 import type { Bot } from "@/lib/server-api";
 
 import { AUTONOMY, MARKETS } from "./bot-card";
+import { DEFAULT_PERCENTS, LimitFields, type Limits, limitsProblem, toRatios } from "./loss-limits";
 
 const NAME = /^[A-Za-z0-9_.-]{1,80}$/;
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
@@ -42,7 +43,7 @@ interface FormProps {
   wait?: WaitOptions;
 }
 
-/** Create a bot. It starts paused at L1; a non-zero allocation asks for a code. */
+/** Create a bot. It starts paused at L1; a non-zero allocation or a looser loss limit asks for a code. */
 export function CreateBotForm({ strategies, api, wait }: FormProps & { strategies: readonly string[] }) {
   const router = useRouter();
   const { phase, busy, run } = useCommand({ api, wait });
@@ -53,6 +54,7 @@ export function CreateBotForm({ strategies, api, wait }: FormProps & { strategie
     allocation: "0",
     max_positions: "5",
   });
+  const [limits, setLimits] = useState<Limits>(DEFAULT_PERCENTS);
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof NewBot>(key: K, value: NewBot[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
@@ -62,7 +64,7 @@ export function CreateBotForm({ strategies, api, wait }: FormProps & { strategie
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const problem = newBotProblem(draft, strategies);
+    const problem = newBotProblem(draft, strategies) ?? limitsProblem(limits);
     setError(problem);
     if (problem) return;
     const body = {
@@ -71,6 +73,7 @@ export function CreateBotForm({ strategies, api, wait }: FormProps & { strategie
       asset_class: draft.asset_class,
       allocation: draft.allocation,
       max_positions: Number(draft.max_positions),
+      limits: toRatios(limits),
     };
     const ok = await run((c, header) => c.POST("/bots", { params: { header }, body }), {
       busy: "Creating…",
@@ -118,6 +121,7 @@ export function CreateBotForm({ strategies, api, wait }: FormProps & { strategie
         <Label htmlFor="bot-max">Max open positions</Label>
         <Input id="bot-max" inputMode="numeric" value={draft.max_positions} onChange={(e) => set("max_positions", e.target.value)} />
       </div>
+      <LimitFields values={limits} onChange={setLimits} />
       {error ? (
         <p role="alert" className="text-sm text-red-400">
           {error}

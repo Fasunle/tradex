@@ -25,6 +25,8 @@ beforeEach(() => {
   router.push.mockClear();
 });
 
+const RATIOS = { stop_loss: "0.01", risk_per_trade: "0.005", daily_loss: "0.02", max_loss: "0.1" };
+
 const command = (status: string, result: unknown = null) => ({
   status: 200,
   body: { id: "c1", kind: "x", status, actor: "me", reauthenticated: false, payload: {}, result, created_at: "", finished_at: null },
@@ -45,7 +47,7 @@ describe("statusOf", () => {
     [{ status: "halted", crashed: null }, "Halted"],
     [{ status: "running", crashed: "boom" }, "Crashed"],
   ])("%o → %s", (b, label) => {
-    expect(statusOf(b).label).toBe(label);
+    expect(statusOf({ ...b, losses: null }).label).toBe(label);
   });
 });
 
@@ -150,7 +152,7 @@ describe("CreateBotForm", () => {
     fireEvent.change(await screen.findByLabelText("Code"), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/bots/eq-1"));
-    expect(calls[0]?.body).toEqual({ name: "eq-1", strategy: "trend_rotation", asset_class: "equity", allocation: "500", max_positions: 3 });
+    expect(calls[0]?.body).toEqual({ name: "eq-1", strategy: "trend_rotation", asset_class: "equity", allocation: "500", max_positions: 3, limits: RATIOS });
     expect(calls[1]?.headers.get("Idempotency-Key")).toBe(calls[0]?.headers.get("Idempotency-Key"));
   });
 

@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine
 
@@ -28,6 +30,7 @@ from tradex_db.equity_store import SqlEquityStore
 from tradex_db.research_store import SqlResearchStore
 from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_engine.commands import CommandProcessor
+from tradex_engine.events import AuditEvents, FanOutEvents
 from tradex_engine.execution_store import SqlLedgerStore, SqlOrderStore, SqlTransferLog
 from tradex_engine.execution_wiring import TransferRecorder
 from tradex_engine.market_view import PriceFeed, StoreMarketView
@@ -35,9 +38,12 @@ from tradex_engine.orchestration_store import (
     BotConfig,
     DbReportSource,
     SqlApprovalStore,
+    SqlLossStore,
     load_bots,
 )
+from tradex_engine.paper_test import PaperTest
 from tradex_execution.broker import Broker
+from tradex_execution.loss_guard import LossGuard
 from tradex_execution.model import Order, OrderRole, Side
 from tradex_execution.oms import EventSink, OrderManager
 from tradex_execution.ratelimit import TokenBucket
@@ -45,10 +51,10 @@ from tradex_execution.reconcile import Reconciler
 from tradex_execution.simulated import SimulatedBroker
 from tradex_execution.supervisor import BotSupervisor
 from tradex_orchestrator.approvals import ApprovalQueue
-from tradex_orchestrator.cycle import BotRun, TradingCycle
+from tradex_orchestrator.cycle import BotRun, CycleResult, TradingCycle
 from tradex_orchestrator.snapshot import holdings
 from tradex_quant.strategies import REGISTRY
-from tradex_risk.bots import BotBook
+from tradex_risk.bots import Bot, BotBook
 from tradex_risk.engine import RiskEngine
 from tradex_risk.gate import RiskGate
 from tradex_risk.limits import PRESETS, RiskLevel, RiskProfile, profile_from_goals
@@ -56,6 +62,8 @@ from tradex_risk.limits import PRESETS, RiskLevel, RiskProfile, profile_from_goa
 ORDERS_PER_MINUTE = 150  # Alpaca allows 200 requests/minute; stay well under it
 CURRENCY = "USD"
 STATE_KEY = "state"
+NEW_YORK = ZoneInfo("America/New_York")
+_SATURDAY = 5
 
 log = logging.getLogger("tradex.runtime")
 
@@ -64,6 +72,7 @@ log = logging.getLogger("tradex.runtime")
 class Runtime:
     bots: list[BotConfig]
     cycle: TradingCycle
+    losses: LossGuard
     oms: OrderManager
     queue: ApprovalQueue
     reconciler: Reconciler
@@ -77,6 +86,7 @@ class Runtime:
     view: StoreMarketView
     specs: Mapping[InstrumentRef, InstrumentSpec]
     clock: Clock
+    tests: PaperTest
     command_store: SqlCommandStore
     snapshots: SqlSnapshotStore
     equity: SqlEquityStore | None = None  # history for the dashboard chart (spec 011)
@@ -85,11 +95,14 @@ class Runtime:
     research: Callable[[], object] = lambda: None
     started: bool = field(default=False)
     commands: CommandProcessor | None = None
+    _cycles: threading.Lock = field(default_factory=threading.Lock)  # one market check at a time
 
     def startup(self) -> None:
         self.oms.sync()
         self.queue.expire_all("restart")
-        self.reconciler.run()
+        self.reconcile()  # also stores an opening balance, so a restart can't book it again
+        self.tests.restore()  # its position needs watching too
+        self.check_losses()  # before any job: bots stay blocked until their loss is known
         self.publish_state()
         self.started = True
         self.events.emit("engine_started", {"bots": [b.bot.id for b in self.bots]})
@@ -102,15 +115,46 @@ class Runtime:
         }
 
     def _cycle(self, asset_class: AssetClass) -> list[str]:
-        runs = self._runs(asset_class)
+        with self._cycles:
+            return list(self._run_all(self._runs(asset_class)))
+
+    def _run_all(self, runs: Mapping[str, BotRun]) -> dict[str, CycleResult]:
+        """The results of the bots that ran cleanly; the supervisor halts one that crashes."""
+        results: dict[str, CycleResult] = {}
 
         def step(run: BotRun) -> Callable[[], Awaitable[None]]:
             async def go() -> None:
-                self.cycle.run(run)
+                results[run.bot_id] = self.cycle.run(run)
 
             return go
 
-        return asyncio.run(self.supervisor.run_cycle({b: step(r) for b, r in runs.items()}))
+        asyncio.run(self.supervisor.run_cycle({b: step(r) for b, r in runs.items()}))
+        return results
+
+    def run_bot(self, bot_id: str) -> CycleResult:
+        """One bot's normal market check, now (spec 016). ``ValueError`` says why it can't run."""
+        config = next((b for b in self.bots if b.bot.id == bot_id), None)
+        if config is None or config.strategy not in REGISTRY:
+            raise ValueError(f"unknown bot or strategy: {bot_id!r}")
+        if config.bot.paused or bot_id in self.supervisor.halted:
+            raise ValueError("the bot is stopped: resume it first")
+        if AssetClass.EQUITY in config.bot.asset_classes and not stocks_open(self.clock.now()):
+            raise ValueError("US stocks trade 9:30 to 16:00 New York time, Monday to Friday")
+        if not self._cycles.acquire(blocking=False):
+            raise ValueError("a market check is already running: try again in a minute")
+        try:
+            run = BotRun(bot_id, REGISTRY[config.strategy](), config.autonomy)
+            result = self._run_all({bot_id: run}).get(bot_id)
+        finally:
+            self._cycles.release()
+        if result is None:
+            raise ValueError(f"the check crashed: {self.supervisor.halted.get(bot_id)}")
+        return result
+
+    def reload_bots(self) -> None:
+        """After a bot was added, changed or removed."""
+        self.bots = load_bots(self.db)
+        self.view.set_universe(universe(self.specs, self.bots))
 
     def crypto_cycle(self) -> None:
         self._cycle(AssetClass.CRYPTO)
@@ -120,6 +164,19 @@ class Runtime:
 
     def sync_orders(self) -> None:
         self.oms.sync()
+        self.check_losses()
+
+    def check_losses(self) -> None:
+        """Enforce every bot's own loss limits and stops (spec 015)."""
+        test = self.tests.bot
+        self.losses.check([*(b.bot for b in self.bots), *([test] if test else [])])
+
+    def advance_test_trade(self) -> None:
+        if not self.tests.active:
+            return
+        self.oms.sync()
+        if self.tests.advance():
+            self.publish_state()
 
     def reconcile(self) -> None:
         self.reconciler.run()
@@ -171,6 +228,7 @@ class Runtime:
                         "paused": b.bot.paused,
                         "allocation": b.bot.allocation,
                         "crashed": self.supervisor.halted.get(b.bot.id),
+                        "losses": self._losses(b.bot),
                     }
                     for b in self.bots
                 ],
@@ -192,6 +250,20 @@ class Runtime:
             self._mark_bots(self.marks, now, held)
         # Tells open dashboard pages to reload the state (spec 012); the snapshot is the truth.
         self.events.emit("state_published", {"at": now.isoformat()})
+
+    def _losses(self, bot: Bot) -> dict[str, object] | None:
+        """Today's loss and the loss from the peak, next to what the bot may lose."""
+        state = self.losses.state(bot.id)
+        if state is None or bot.limits is None:
+            return None
+        return {
+            "today": state.lost_today,
+            "today_limit": bot.allocation * bot.limits.daily_loss,
+            "from_peak": state.lost_from_peak,
+            "from_peak_limit": bot.allocation * bot.limits.max_loss,
+            "halted": state.halted,
+            "blocked": self.gate.loss_block(bot.id),
+        }
 
     def _mark_bots(
         self, marks: SqlBotMarkStore, now: datetime, held: Sequence[Mapping[str, object]]
@@ -220,18 +292,27 @@ class Runtime:
         )
 
 
+def stocks_open(now: datetime) -> bool:
+    """Regular US hours. Like the schedule, it doesn't know about holidays."""
+    local = now.astimezone(NEW_YORK)
+    return local.weekday() < _SATURDAY and time(9, 30) <= local.time() < time(16)
+
+
+def trading_rules(bars: SqlBarStore) -> dict[InstrumentRef, InstrumentSpec]:
+    """The stored instruments that can be traded."""
+    return {ref: spec for ref in bars.list_instruments() if (spec := bars.instrument_spec(ref))}
+
+
 def universe(
-    bars: SqlBarStore, bots: Sequence[BotConfig]
-) -> tuple[dict[str, list[InstrumentRef]], dict[InstrumentRef, InstrumentSpec]]:
-    """Each bot trades the stored instruments of its asset classes that have trading rules."""
-    specs = {ref: spec for ref in bars.list_instruments() if (spec := bars.instrument_spec(ref))}
-    per_bot = {
+    specs: Mapping[InstrumentRef, InstrumentSpec], bots: Sequence[BotConfig]
+) -> dict[str, list[InstrumentRef]]:
+    """Each bot trades the instruments of its asset classes that have trading rules."""
+    return {
         b.bot.id: sorted(
             (r for r in specs if r.asset_class in b.bot.asset_classes), key=lambda r: r.symbol
         )
         for b in bots
     }
-    return per_bot, specs
 
 
 def build_runtime(
@@ -249,7 +330,7 @@ def build_runtime(
 ) -> Runtime:
     bots = load_bots(db)
     bars = SqlBarStore(db)
-    per_bot, specs = universe(bars, bots)
+    specs = trading_rules(bars)
     ledger = SqlLedgerStore(db)
     book = CapitalBook(broker.venue, CURRENCY, ledger=ledger.load(broker.venue))
     sink = TransferRecorder(events, SqlTransferLog(db), broker.venue, CURRENCY, clock.now)
@@ -274,7 +355,7 @@ def build_runtime(
         bars,
         prices,
         clock,
-        universe=per_bot,
+        universe=universe(specs, bots),
         specs=specs,
         orders=orders,
         broker=broker,
@@ -288,8 +369,30 @@ def build_runtime(
             raise LookupError(f"no price for {ref}")
         return quote[0]
 
+    def live_price(ref: InstrumentRef) -> Decimal | None:
+        quote = view.live_price(ref)  # never an old close: it could sell on yesterday's price
+        return None if quote is None else quote[0]
+
     queue = ApprovalQueue(
-        SqlApprovalStore(db), gate, oms, clock, sink, specs=specs, last_price=last_price
+        SqlApprovalStore(db),
+        gate,
+        oms,
+        clock,
+        sink,
+        specs=specs,
+        last_price=last_price,
+        blocked=gate.entry_block,
+    )
+    audit = SqlAuditLog(db)
+    losses = LossGuard(
+        oms,
+        gate,
+        SqlLossStore(db),
+        clock,
+        FanOutEvents([sink, AuditEvents(audit.append, clock.now)]),
+        specs=specs,
+        price=live_price,
+        reject_proposals=queue.reject_for_bot,
     )
     reports = DbReportSource(SqlResearchStore(db), clock)
     cycle = TradingCycle(
@@ -297,9 +400,23 @@ def build_runtime(
     )
     lot_steps: Mapping[str, Decimal] = {r.symbol: s.lot_step for r, s in specs.items()}
     reconciler = Reconciler(oms, broker, gate, clock, sink, book=book, lot_steps=lot_steps)
+    tests = PaperTest(
+        gate,
+        oms,
+        queue,
+        losses,
+        broker,
+        view,
+        specs,
+        snapshots,
+        clock,
+        FanOutEvents([sink, AuditEvents(audit.append, clock.now)]),
+        paper=not settings.is_live,
+    )
     runtime = Runtime(
         bots,
         cycle,
+        losses,
         oms,
         queue,
         reconciler,
@@ -313,6 +430,7 @@ def build_runtime(
         view=view,
         specs=specs,
         clock=clock,
+        tests=tests,
         command_store=SqlCommandStore(db),
         snapshots=snapshots,
         equity=SqlEquityStore(db),
@@ -320,7 +438,7 @@ def build_runtime(
         paper=not settings.is_live,
         research=research,
     )
-    runtime.commands = CommandProcessor(runtime, SqlAuditLog(db))
+    runtime.commands = CommandProcessor(runtime, audit)
     return runtime
 
 
