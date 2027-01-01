@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatMoney, formatPct, formatQty } from "@/lib/format";
+import { formatMoney, formatPct, formatQty, signOf } from "@/lib/format";
 import type { BotAnalytics, Fill, Order, Proposal } from "@/lib/server-api";
 
 import { toneOf } from "./bot-card";
@@ -44,6 +44,11 @@ export function OrdersTable({ orders }: { orders: readonly Order[] }) {
   );
 }
 
+/** Alpaca takes the fee of a crypto buy in the coin, not in dollars. */
+function feeOf(f: Fill): string {
+  return signOf(f.fee_quantity) > 0 ? `${formatQty(f.fee_quantity)} ${f.symbol.split("/")[0]}` : formatMoney(f.fee);
+}
+
 export function FillsTable({ fills }: { fills: readonly Fill[] }) {
   if (fills.length === 0) return <p className="text-sm text-zinc-400">No trades yet.</p>;
   return (
@@ -66,7 +71,7 @@ export function FillsTable({ fills }: { fills: readonly Fill[] }) {
             <TableCell className={f.side === "buy" ? "text-emerald-400" : "text-red-400"}>{f.side}</TableCell>
             <TableCell className="text-right tabular-nums">{formatQty(f.quantity)}</TableCell>
             <TableCell className="text-right tabular-nums">{formatMoney(f.price)}</TableCell>
-            <TableCell className="text-right tabular-nums">{formatMoney(f.fee)}</TableCell>
+            <TableCell className="text-right tabular-nums">{feeOf(f)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

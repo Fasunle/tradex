@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from tradex_core.market import InstrumentSpec
 from tradex_execution.model import OrderRole, OrderType
 from tradex_execution.orders import (
     MAX_ID_LEN,
@@ -14,6 +15,7 @@ from tradex_execution.orders import (
     build_replacement_stop,
     client_order_id,
     protective_stop_id,
+    tradable,
 )
 from tradex_execution.testing import COIN, SPECS, STOCK
 from tradex_risk.model import CheckResult, Decision
@@ -112,3 +114,11 @@ def test_replacement_stop_keeps_the_level_and_its_id_is_repeatable() -> None:
     assert len({build(key=k, bot=b).client_order_id for k in "kl" for b in ("b1", "b2")}) == 4
     with pytest.raises(OrderBuildError, match=r"^nothing to protect$"):
         build(qty="0.00001")
+
+
+def test_a_remainder_counts_only_if_the_venue_would_trade_it() -> None:
+    spec = InstrumentSpec(COIN, "USD", D("0.01"), D("0.0001"), None, D("0.002"))
+    assert tradable(D("0.002"), COIN, {COIN: spec})
+    assert not tradable(D("0.0019999"), COIN, {COIN: spec})
+    assert tradable(D("0.0000000001"), COIN, {})  # rules unknown: never forgotten
+    assert not tradable(D(0), COIN, {})

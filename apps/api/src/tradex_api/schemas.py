@@ -64,7 +64,8 @@ class OrderOut(BaseModel):
     status: str
     filled_quantity: Decimal
     notional_filled: Decimal
-    fees: Decimal
+    fees: Decimal  # in cash
+    fee_quantity: Decimal  # taken in the coin (spec 020)
     detail: str
     created_at: datetime
     updated_at: datetime
@@ -78,7 +79,8 @@ class FillOut(BaseModel):
     side: str
     quantity: Decimal
     price: Decimal
-    fee: Decimal
+    fee: Decimal  # in cash
+    fee_quantity: Decimal  # taken in the coin (spec 020)
     at: datetime
 
 
@@ -335,6 +337,110 @@ class BotHealthOut(BaseModel):
     p50: Decimal | None
     p95_max_drawdown: Decimal | None
     backtest_ran_at: datetime | None
+
+
+class ScoreOut(BaseModel):
+    """0-100 (spec 017) and the points behind it."""
+
+    total: int
+    risk_return: Decimal  # of 40: profit for the risk taken
+    drawdown: Decimal  # of 20: a small largest fall
+    trade_quality: Decimal  # of 20: money won per 1 lost
+    reliability: Decimal  # of 20: the chance that the profit isn't luck
+
+
+class BotScoreOut(BaseModel):
+    """A bot's score and what to do with its funds. Advice only: nothing applies it."""
+
+    bot_id: str
+    strategy: str
+    asset_class: str
+    score: ScoreOut | None  # None: not enough days or trades yet
+    advice: Literal["raise", "keep", "reduce", "close", "too_early"]
+    reason: str
+    allocation: Decimal
+    suggested_allocation: Decimal | None
+    days: int
+    trades: int
+    realized_pnl: Decimal  # after fees
+    total_return: Decimal | None  # compounded daily returns, open positions included
+    max_drawdown: Decimal | None
+
+
+class StrategyScoreOut(BaseModel):
+    """A strategy rated by the lower of its backtest and live scores."""
+
+    strategy: str
+    rating: Literal["good", "fair", "poor", "unrated"]
+    score: int | None
+    backtest: ScoreOut | None
+    backtest_ran_at: datetime | None
+    live: ScoreOut | None
+    bots: int  # bots that ever used it, deleted ones included
+    trades: int
+    realized_pnl: Decimal
+
+
+class ScoresOut(BaseModel):
+    bots: list[BotScoreOut]  # best first; without a score last
+    strategies: list[StrategyScoreOut]
+
+
+class JournalTradeOut(BaseModel):
+    """One closed trade (one exit order) and why it was opened and closed (spec 019)."""
+
+    bot_id: str
+    strategy: str | None
+    symbol: str
+    result: Literal["won", "lost", "even"]
+    opened_at: datetime | None
+    closed_at: datetime
+    quantity: Decimal
+    average_cost: Decimal
+    exit_price: Decimal
+    pnl: Decimal  # after fees
+    pnl_pct: Decimal | None  # of what the position cost
+    r_multiple: Decimal | None  # P&L over the loss planned at the stop: -1 = the full stop
+    hold_hours: Decimal | None
+    entry_reason: str | None  # None: opened before the journal existed
+    exit_reason: str
+    params: dict[str, Any]
+    regime: str | None
+    facts: dict[str, float | None]  # market conditions at the buy decision
+
+
+class MissedTradeOut(BaseModel):
+    """A buy the strategy wanted that never became a position."""
+
+    at: datetime
+    bot_id: str
+    strategy: str
+    symbol: str
+    price: Decimal
+    reason: str
+    outcome: str
+    detail: str
+    params: dict[str, Any]
+    regime: str
+    facts: dict[str, float | None]
+
+
+class FactComparisonOut(BaseModel):
+    fact: str
+    won: float  # average over winning trades
+    lost: float
+
+
+class JournalOut(BaseModel):
+    won: int
+    lost: int
+    even: int
+    pnl: Decimal
+    missed_total: int
+    trades: list[JournalTradeOut]  # newest first
+    missed: list[MissedTradeOut]  # newest first
+    comparison: list[FactComparisonOut]  # empty until there are enough wins and losses
+    comparison_needs: int  # wins and losses needed, each
 
 
 class MarketHealthOut(BaseModel):

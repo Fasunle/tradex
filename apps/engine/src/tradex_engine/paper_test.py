@@ -25,23 +25,22 @@ from typing import Any, ClassVar, Final
 
 from tradex_core.clock import Clock
 from tradex_core.market import AssetClass, InstrumentRef, InstrumentSpec
-from tradex_core.money import round_down_to_step
 from tradex_db.paper_test import SNAPSHOT_KEY, TEST_BOT
 from tradex_db.snapshot_store import SqlSnapshotStore
 from tradex_execution.broker import Broker, BrokerError
 from tradex_execution.loss_guard import LossGuard
 from tradex_execution.model import Order, OrderRole, OrderStatus, Side
 from tradex_execution.oms import EventSink, OrderManager
-from tradex_execution.orders import OrderBuildError, build_exit
+from tradex_execution.orders import SMALL_ORDER, OrderBuildError, build_exit, tradable
 from tradex_orchestrator.approvals import ApprovalQueue, ProposalStatus
 from tradex_orchestrator.cycle import MarketView
+from tradex_orchestrator.snapshot import holdings
 from tradex_risk.bots import Bot, BotConfigError
 from tradex_risk.gate import RiskGate
 from tradex_risk.limits import LossLimits
 from tradex_risk.model import Intent, Proposal
 
 SIZE: Final = Decimal(20)  # dollars
-MIN_SIZE: Final = Decimal(10)  # Alpaca refuses smaller crypto orders
 STOP: Final = Decimal("0.02")
 # The size, not the risk per trade, decides the quantity: 2% of $20 at a 2% stop is $20.
 LIMITS: Final = LossLimits(
@@ -111,13 +110,20 @@ def _state(payload: Mapping[str, Any]) -> State:
 
 
 def pick_coin(
-    specs: Iterable[InstrumentRef], orders: Iterable[Order], at_broker: Mapping[str, Decimal]
+    specs: Mapping[InstrumentRef, InstrumentSpec],
+    orders: Iterable[Order],
+    at_broker: Mapping[str, Decimal],
 ) -> InstrumentRef | None:
     """A coin nobody holds or trades: the broker nets positions per coin, so sharing one could
-    disturb a bot."""
+    disturb a bot. A remainder too small to sell doesn't count."""
     busy = {o.request.ref.symbol for o in orders if o.is_open}
-    busy |= {symbol for symbol, quantity in at_broker.items() if quantity != 0}
-    free = [r for r in specs if r.asset_class is AssetClass.CRYPTO and r.symbol not in busy]
+    free = [
+        r
+        for r in specs
+        if r.asset_class is AssetClass.CRYPTO
+        and r.symbol not in busy
+        and not tradable(at_broker.get(r.symbol, _ZERO), r, specs)
+    ]
     rank = {symbol: i for i, symbol in enumerate(PREFERRED)}
     return min(free, key=lambda r: (rank.get(r.symbol, len(rank)), r.symbol), default=None)
 
@@ -155,6 +161,11 @@ class PaperTest:
         with self._lock:
             stored = self.snapshots.get(SNAPSHOT_KEY)
             self._state = None if stored is None else _state(stored.payload)
+            state = self._state
+            if state is not None and state.stage is Stage.FAILED and self._left(state) > 0:
+                # A failed test isn't watched, so what it still holds would have no stop.
+                text = f"This test still holds {_plain(self._left(state))} {state.symbol}"
+                self._move(state, Stage.STUCK, text, ok=False)
             if self.active:
                 # Without free capital it can't buy any more, but it can still sell.
                 with contextlib.suppress(BotConfigError):
@@ -170,7 +181,7 @@ class PaperTest:
                 return self._summary()
             if self.active:
                 raise PaperTestError("a test trade is already running")
-            if left := _held(self._all_orders()):
+            if left := self._sellable(self._all_orders()):
                 raise PaperTestError(
                     f"our records still show {_plain(left)} of a coin from an earlier test; "
                     "that must be fixed first"
@@ -206,11 +217,11 @@ class PaperTest:
         )
         if not decision.approved or decision.reservation_id is None:
             raise PaperTestError(f"the risk checks refused it: {decision.reason}")
-        if decision.quantity * price < MIN_SIZE:
+        if decision.quantity * price < SMALL_ORDER:
             self.gate.release(decision.reservation_id)
             size = (decision.quantity * price).quantize(Decimal("0.01"))
             raise PaperTestError(
-                f"your risk limits allow only ${size} of {ref.symbol}; a test needs ${MIN_SIZE}"
+                f"your risk limits allow only ${size} of {ref.symbol}; a test needs ${SMALL_ORDER}"
             )
         item = self.queue.enqueue(
             decision,
@@ -263,7 +274,7 @@ class PaperTest:
                 self.oms.cancel(entry.client_order_id)
             return
         if entry.average_price is not None:
-            quantity = _plain(entry.filled_quantity)
+            quantity = _plain(entry.held_quantity)
             text = f"Bought {quantity} {state.symbol} at {entry.average_price:.2f}"
             self._move(state, Stage.PROTECTING, text)
         elif self._at_broker(entry.request.ref) == 0:  # else a fill is still to be booked
@@ -277,7 +288,7 @@ class PaperTest:
         if working is not None:
             level = _plain(working.request.stop_price or _ZERO)
             self._move(state, Stage.SELLING, f"The stop loss is working at {level}")
-        elif _held(orders) <= 0:
+        elif self._sellable(orders) <= 0:
             self._move(state, Stage.SELLING, "The position closed before the stop was seen")
         elif refused := next((o for o in stops if o.status is OrderStatus.REJECTED), None):
             text = f"The stop loss was refused: {refused.detail}"
@@ -288,7 +299,7 @@ class PaperTest:
     def _selling(self, state: State) -> None:
         now = self.clock.now()
         orders = self._orders(state)
-        held = _held(orders)
+        held = self._sellable(orders)
         if held <= 0:
             self._finish(state, orders)
             return
@@ -296,18 +307,18 @@ class PaperTest:
         if state.sells and not waited:
             return  # give the last sell its time
         ref = orders[0].request.ref
-        # Never more than the account holds: the fee may have been taken in the coin.
+        # Never more than the account holds, whatever our records say.
         there = self._at_broker(ref)
         quantity = held if there is None else min(held, there)
-        if round_down_to_step(quantity, self.specs[ref].lot_step) <= 0:
+        if not tradable(quantity, ref, self.specs):
             if not waited or any(o.is_open for o in orders):
                 return  # the account and our records don't change at the same moment
+            # Not finished: the loss guard must keep watching what our records say we hold.
             text = (
-                f"The account holds no more {state.symbol} to sell, but our records still show "
-                f"{_plain(held)}. Alpaca probably kept it as its fee. New buys may stop until "
-                "that is fixed"
+                f"Our records show {_plain(held)} {state.symbol}, but the account shows "
+                f"{_plain(quantity)}. Check the account; new buys stop until they match"
             )
-            self._move(state, Stage.FAILED, text, ok=False)
+            self._move(state, Stage.STUCK, text, ok=False)
             return
         if state.sells >= MAX_SELLS:
             self._move(state, Stage.STUCK, f"Couldn't sell after {MAX_SELLS} tries", ok=False)
@@ -350,7 +361,7 @@ class PaperTest:
 
     def _stuck(self, state: State) -> None:
         orders = self._orders(state)
-        if _held(orders) <= 0:  # the loss guard or a Halt closed it
+        if self._sellable(orders) <= 0:  # the loss guard or a Halt closed it
             self._finish(state, orders)
 
     # ------------------------------------------------------------------ helpers
@@ -369,6 +380,21 @@ class PaperTest:
 
     def _all_orders(self) -> list[Order]:
         return [o for o in self.oms.orders() if o.request.bot_id == TEST_BOT]
+
+    def _left(self, state: State) -> Decimal:
+        return self._sellable(self._orders(state))
+
+    def _sellable(self, orders: Iterable[Order]) -> Decimal:
+        """What these orders still hold, without remainders too small for the broker to trade."""
+        held = holdings(orders).items()
+        return (
+            sum(
+                (q if (spec := self.specs.get(ref)) is None else spec.sellable(q))
+                for (_, ref), q in held
+                if q > 0
+            )
+            or _ZERO
+        )
 
     def _at_broker(self, ref: InstrumentRef) -> Decimal | None:
         """What the account holds of the coin; None if the broker can't say."""
@@ -414,13 +440,6 @@ _AT_BROKER = frozenset({OrderStatus.ACCEPTED, OrderStatus.PARTIALLY_FILLED, Orde
 
 def _bot() -> Bot:
     return Bot(TEST_BOT, "test_trade", frozenset({AssetClass.CRYPTO}), SIZE, 1, limits=LIMITS)
-
-
-def _held(orders: Iterable[Order]) -> Decimal:
-    return sum(
-        (o.filled_quantity if o.request.side is Side.BUY else -o.filled_quantity for o in orders),
-        _ZERO,
-    )
 
 
 def _plain(quantity: Decimal) -> str:

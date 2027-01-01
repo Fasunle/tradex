@@ -14,7 +14,9 @@ from datetime import datetime
 from decimal import Decimal
 
 from tradex_core.market import AssetClass
+from tradex_core.money import round_up_to_step
 from tradex_execution.broker import BrokerUnavailableError, OrderRejectedError
+from tradex_execution.fees import ALPACA_CRYPTO_FEES, CoinFees
 from tradex_execution.model import (
     TERMINAL,
     BrokerAccount,
@@ -46,6 +48,10 @@ class SimulatedBroker:
     cash: Decimal = Decimal(10_000)
     venue: str = "sim"
     fee_rate: Decimal = Decimal(0)
+    coin_fee_rate: Decimal = Decimal(0)  # taken from the coins of a crypto buy, like Alpaca
+    hidden_position: bool = False  # the account doesn't show its positions yet
+    reject_stops: bool = False
+    received: dict[str, Decimal] = field(default_factory=dict)  # coins per buy, after the fee
     brackets_for: frozenset[AssetClass] = frozenset({AssetClass.EQUITY})
     permissions: KeyPermissions = field(
         default_factory=lambda: KeyPermissions(True, False, "simulated key: trade + read")
@@ -68,6 +74,10 @@ class SimulatedBroker:
     def supports_brackets(self, asset_class: AssetClass) -> bool:
         return asset_class in self.brackets_for
 
+    def coin_fees(self, asset_class: AssetClass) -> CoinFees | None:
+        charged = self.coin_fee_rate > 0 and asset_class is AssetClass.CRYPTO
+        return ALPACA_CRYPTO_FEES if charged else None
+
     def submit(self, request: OrderRequest) -> BrokerOrder:
         self.submit_calls += 1
         self._maybe_fail()
@@ -76,6 +86,8 @@ class SimulatedBroker:
             return self._view(existing)
         if request.ref.symbol in self.reject_symbols:
             raise OrderRejectedError(f"{request.ref.symbol} not tradable")
+        if self.reject_stops and request.role is OrderRole.STOP:
+            raise OrderRejectedError("stops are off")
         if request.side is Side.SELL:
             held = self._positions.get(request.ref.symbol, Decimal(0))
             if request.quantity > held:
@@ -105,6 +117,8 @@ class SimulatedBroker:
 
     def positions(self) -> dict[str, Decimal]:
         self._maybe_fail()
+        if self.hidden_position:
+            return {}
         return {s: q for s, q in self._positions.items() if q != 0}
 
     def account(self) -> BrokerAccount:
@@ -161,8 +175,15 @@ class SimulatedBroker:
             OrderStatus.FILLED if order.filled == req.quantity else OrderStatus.PARTIALLY_FILLED
         )
         sign = 1 if req.side is Side.BUY else -1
+        moved = qty
+        if req.side is Side.BUY:
+            fees = self.coin_fees(req.ref.asset_class)
+            if fees is not None:
+                moved -= round_up_to_step(qty * self.coin_fee_rate, fees.step)
+            already = self.received.get(req.client_order_id, Decimal(0))
+            self.received[req.client_order_id] = already + moved
         self._positions[req.ref.symbol] = (
-            self._positions.get(req.ref.symbol, Decimal(0)) + sign * qty
+            self._positions.get(req.ref.symbol, Decimal(0)) + sign * moved
         )
         self.cash -= sign * qty * fill_price + fee
         fill_id = f"{order.broker_id}-f{len(self._fills) + 1}"

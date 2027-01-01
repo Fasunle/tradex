@@ -50,6 +50,8 @@ Invariants with property tests: it never sells more than it bought; a finished t
 ## Known risk this will uncover: Alpaca's crypto fee
 Alpaca charges the crypto fee [on the asset you receive](https://docs.alpaca.markets/docs/crypto-fees), so after a buy the account may hold about 0.25% less than the filled quantity. The docs don't say whether paper accounts do this. If they do, **every** crypto trade is affected, not only the test: the stop would be refused, and reconciliation would halt new entries because the position differs from our records. The test reports this in plain words and still sells. The fix (booking fees taken in the coin) needs its own spec once a test shows how Alpaca behaves.
 
+**Confirmed on 2026-12-31:** paper accounts do take it in the coin. Fixed by spec 020.
+
 ## Test plan
 - Strategies: every instrument gets either a signal or an explanation (property test).
 - Engine: each step, each failure (rejected, unfilled, partly filled, stop refused, fee taken in the coin, sell refused), restart, halt, live mode, second test, coin choice.

@@ -14,6 +14,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Proposals", href: "/proposals" },
   { label: "Crypto", href: "/crypto" },
   { label: "Analytics", href: "/analytics" },
+  { label: "Journal", href: "/journal" },
   { label: "Backtests", href: "/backtests" },
   { label: "Research", href: "/research" },
   { label: "Capital & payouts", href: "/capital" },

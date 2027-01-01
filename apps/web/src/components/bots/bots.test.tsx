@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ReauthProvider } from "@/components/auth/reauth-provider";
 import { fakeApi } from "@/test/fake-api";
-import { analytics, bot, botDetail, botHealth, fill, health, order, proposal } from "@/test/fixtures";
+import { analytics, bot, botDetail, botHealth, botScore, fill, health, order, proposal, scores } from "@/test/fixtures";
 
 import { PositionsTable } from "@/components/portfolio/positions-table";
 
@@ -228,6 +228,11 @@ describe("bot tables", () => {
     expect(screen.getByText("0.5405")).toBeInTheDocument();
   });
 
+  it("show a fee taken in the coin to its last unit", () => {
+    render(<FillsTable fills={[fill({ fee: "0", fee_quantity: "0.0000009800" })]} />);
+    expect(screen.getByText("0.00000098 BTC")).toBeInTheDocument();
+  });
+
   it("say when there's nothing yet", () => {
     render(
       <>
@@ -265,18 +270,20 @@ describe("bot tables", () => {
 describe("bot sections", () => {
   it("overview: cards, an empty state or the error", async () => {
     const h = health({ bots: [botHealth(), botHealth({ bot_id: "eq-1", status: "yellow", action: "Watch it.", reason: "drifting" })] });
-    shell(await BotsOverview({ load: ok([bot(), bot({ id: "eq-1" })]), health: ok(h) }));
+    shell(await BotsOverview({ load: ok([bot(), bot({ id: "eq-1" })]), health: ok(h), scores: ok(scores()) }));
+    expect(screen.getByText("82/100")).toBeInTheDocument(); // only the scored bot
+    expect(screen.getByText("Can take more: up to $150.00")).toBeInTheDocument();
     expect(screen.getAllByRole("article")).toHaveLength(2);
     expect(screen.getByRole("img", { name: "As backtested" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Drifting" })).toBeInTheDocument();
     expect(screen.getByText("Watch it. drifting")).toHaveClass("text-amber-300");
     cleanup();
-    shell(await BotsOverview({ load: ok([bot()]), health: fail(500) }));
-    expect(screen.getByRole("article")).toBeInTheDocument(); // no dot, still a card
+    shell(await BotsOverview({ load: ok([bot()]), health: fail(500), scores: fail(500) }));
+    expect(screen.getByRole("article")).toBeInTheDocument(); // no dot or score, still a card
     expect(screen.queryByRole("img", { name: "As backtested" })).toBeNull();
-    render(await BotsOverview({ load: ok([]), health: ok(h) }));
+    render(await BotsOverview({ load: ok([]), health: ok(h), scores: ok(scores()) }));
     expect(screen.getByRole("link", { name: "Create your first bot" })).toHaveAttribute("href", "/bots/new");
-    render(await BotsOverview({ load: fail(500), health: ok(h) }));
+    render(await BotsOverview({ load: fail(500), health: ok(h), scores: ok(scores()) }));
     expect(screen.getByText("Couldn't load bots: down")).toBeInTheDocument();
   });
 
@@ -288,9 +295,12 @@ describe("bot sections", () => {
         loadDecisions: ok([proposal()]),
         loadTrades: ok([fill()]),
         loadStats: ok([analytics({ bot_id: "other" }), analytics()]),
+        loadRanking: ok(scores()),
       }),
     );
     expect(screen.getByRole("heading", { name: "crypto-trend" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Score" })).toBeInTheDocument();
+    expect(screen.getByText("36.0 of 40")).toBeInTheDocument();
     expect(screen.getByText("12.7%")).toBeInTheDocument(); // to stop
     expect(screen.getByRole("link", { name: "Thesis" })).toHaveAttribute("href", "/research/r1");
     expect(screen.getByText("75.0%")).toBeInTheDocument();
@@ -307,16 +317,32 @@ describe("bot sections", () => {
         loadDecisions: fail(500, "no decisions"),
         loadTrades: fail(500, "no trades"),
         loadStats: fail(500, "no stats"),
+        loadRanking: fail(500, "no scores"),
       }),
     );
     expect(screen.getByText("Crash: boom")).toBeInTheDocument();
     expect(screen.getByText(/Couldn't load decisions: no decisions/)).toBeInTheDocument();
     expect(screen.getByText(/Couldn't load trades: no trades/)).toBeInTheDocument();
     expect(screen.getByText(/Couldn't load analytics: no stats/)).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't load the score: no scores/)).toBeInTheDocument();
+  });
+
+  it("detail: a bot the scores don't have yet", async () => {
+    shell(
+      await BotDetail({
+        id: "crypto-trend",
+        loadOne: ok(botDetail()),
+        loadDecisions: ok([]),
+        loadTrades: ok([]),
+        loadStats: ok([]),
+        loadRanking: ok(scores({ bots: [botScore({ bot_id: "other" })] })),
+      }),
+    );
+    expect(screen.getByText(/this bot isn't in it yet/)).toBeInTheDocument();
   });
 
   it("detail: unknown bot or a failed load", async () => {
-    const rest = { loadDecisions: ok([]), loadTrades: ok([]), loadStats: ok([]) };
+    const rest = { loadDecisions: ok([]), loadTrades: ok([]), loadStats: ok([]), loadRanking: ok(scores()) };
     render(await BotDetail({ id: "nope", loadOne: fail(404), ...rest }));
     expect(screen.getByText(/No bot called nope/)).toBeInTheDocument();
     render(await BotDetail({ id: "x", loadOne: fail(500), ...rest }));

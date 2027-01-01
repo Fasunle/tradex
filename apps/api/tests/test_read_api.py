@@ -567,6 +567,7 @@ def _fill_out(fid: str, side: str, qty: str, price: str, minute: int, *, coid: s
         price=D(price),
         fee=D(0),
         at=T0 + timedelta(minutes=minute),
+        fee_quantity=D(0),
     )
 
 

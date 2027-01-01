@@ -4,7 +4,19 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+- Crypto stop losses were refused because Alpaca takes its buy fee in the coin (spec 020, ADR 0004, money path). The engine now measures that fee, books it only if it equals Alpaca's published fee on exactly those fills (in whole units of 0.000000001), and sizes stops and exits to the coins received. Any other difference still halts new entries. A second buy of a coin waits until the first one's fee is booked. Migration 0012; `TRADEX_COIN_FEES_ENABLED` (on in paper, off in live, where no crypto is bought while it is off).
+- A crypto remainder too small to sell no longer takes one of a bot's positions or blocks buying the coin again; it still counts in equity and exposure. A small sell the broker refuses is retried hourly, not every minute, and can't trip the error breaker.
+- A holding whose stop was cancelled, or that was partly sold, is now reported as unprotected. A failure while booking a fee can't prevent a stop, and a reply from Alpaca that can't be read no longer loses an order.
+- Reconciliation reads the account again before it halts entries, so a late update isn't taken for a difference.
+- A bot's sell orders can no longer exceed what that bot holds, for any instrument.
+- Order sync slowed down with every past trade (2,805 queries at 400 trades); it now takes 5.
+- The running engine didn't recognise any coin in the Alpaca account (`BTCUSD` against `BTC/USD`), so holding one halted new entries. `build_broker` now requires the symbol list.
+- A test trade that still holds coins ends as `stuck`, watched by the loss guard, instead of `failed`; after a restart an abandoned one is picked up again.
+
 ### Added
+- Trade journal (spec 019): the engine stores every buy and sell a strategy decides on, with its settings, reason, market conditions and outcome (migration 0011). A Journal page shows won and lost trades and buys that never happened, compares winners with losers once there are enough, and exports everything as CSV for training. Recording can never block a trade, and nothing changes a strategy automatically.
+- Bot and strategy scores (spec 017): `GET /analytics/scores` and the analytics, bots and bot pages. 0 to 100 for profit relative to risk, after fees, with a suggestion per bot (can take more, keep, reduce, close) and a rating per strategy from its walk-forward and all bots that used it, deleted ones included. Advice only: nothing moves funds or closes a bot.
 - "Run now" and "Test trade" on the bot page (spec 016, money path). Run now does the bot's normal market check at once and says per instrument why it did or didn't trade. A test trade puts about $20 of paper money through the real path (proposal, approval, buy, stop loss, sell) and stays out of the bot's results; the engine refuses it in live mode.
 - Loss limits per bot (spec 015 stage 0, money path): stop-loss, risk per trade, daily loss and maximum loss from the peak, set in percent on the bot page within hard ceilings. The engine closes a bot's positions when it reaches one. Backtests and walk-forwards apply them by default, so new results differ from old ones. Migration 0010.
 - Monorepo foundation (spec 001): uv workspace, `tradex-core` (settings with the live-trading double guard, JSON logging with secret redaction, clock, exact `Money`/`Quantity` types with round-toward-less-risk helpers, audit hash chain), `tradex-db` (foundation tables, append-only capital ledger, first migration), `tradex-api` (FastAPI `/health`, `/ready`, security headers).

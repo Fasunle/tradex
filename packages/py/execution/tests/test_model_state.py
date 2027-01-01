@@ -128,3 +128,10 @@ def test_late_fill_after_cancel_counts_but_keeps_the_status() -> None:
 def test_filled_report_with_some_fills_but_a_lagging_status_becomes_partial() -> None:
     o = order(OrderStatus.ACCEPTED, filled_quantity=D(4))
     assert transition(o, OrderStatus.FILLED, T0).status is OrderStatus.PARTIALLY_FILLED
+
+
+@pytest.mark.parametrize("fee", ["-0.000000001", "1", "1.1"])
+def test_a_coin_fee_must_be_less_than_its_fill(fee: str) -> None:
+    with pytest.raises(ValueError, match="fee in the coin"):
+        Fill("f", "o", Decimal(1), Decimal(1), Decimal(0), T0, Decimal(fee))
+    assert Fill("f", "o", Decimal(1), Decimal(1), Decimal(0), T0, Decimal("0.999")).fee_quantity

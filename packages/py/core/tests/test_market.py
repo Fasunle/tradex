@@ -137,3 +137,25 @@ def test_instrument_spec_min_qty() -> None:
         InstrumentSpec(ref, "USD", Decimal(1), Decimal(1), None, min_qty=Decimal(0))
     with pytest.raises(TypeError):
         InstrumentSpec(ref, "USD", Decimal(1), Decimal(1), None, min_qty=0.1)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("quantity", "least", "expected"),
+    [
+        ("0.000391008", None, "0.000391008"),
+        ("0.0003910089", None, "0.000391008"),
+        ("0.0000000009", None, "0"),
+        ("0", None, "0"),
+        ("-0.5", None, "0"),
+        ("0.00002", "0.00002", "0.00002"),
+        ("0.0000200009", "0.00002", "0.00002"),
+        ("0.000019999", "0.00002", "0"),
+    ],
+)
+def test_sellable_rounds_down_and_drops_what_the_venue_refuses(
+    quantity: str, least: str | None, expected: str
+) -> None:
+    ref = InstrumentRef("BTC/USD", "alpaca", AssetClass.CRYPTO)
+    smallest = Decimal(least) if least else None
+    spec = InstrumentSpec(ref, "USD", Decimal("0.01"), Decimal("0.000000001"), None, smallest)
+    assert spec.sellable(Decimal(quantity)) == Decimal(expected)

@@ -8,11 +8,12 @@ from typing import Any
 import httpx
 import pytest
 
+from tradex_core.market import AssetClass
 from tradex_execution.alpaca import PAPER_URL, AlpacaBroker, LiveEndpointRefusedError
 from tradex_execution.broker import BrokerError, BrokerUnavailableError, OrderRejectedError
 from tradex_execution.model import OrderStatus
 from tradex_execution.orders import build_protective_stop
-from tradex_execution.testing import COIN, SPECS, T0, Rig
+from tradex_execution.testing import COIN, SPECS, T0, Rig, make_rig
 
 D = Decimal
 ENTRY = "tx-entry"
@@ -61,8 +62,8 @@ def broker(fake: FakeAlpaca) -> AlpacaBroker:
 
 def test_refuses_a_live_url_without_the_live_switch() -> None:
     with pytest.raises(LiveEndpointRefusedError):
-        AlpacaBroker("k", "s", base_url="https://api.alpaca.markets")
-    AlpacaBroker("k", "s", base_url="https://api.alpaca.markets", live=True)
+        AlpacaBroker("k", "s", symbols=[], base_url="https://api.alpaca.markets")
+    AlpacaBroker("k", "s", symbols=[], base_url="https://api.alpaca.markets", live=True)
     assert PAPER_URL.startswith("https://paper-api")
 
 
@@ -232,3 +233,21 @@ def test_cancel_a_bracket_stop_leg_by_its_alias(fake: FakeAlpaca, broker: Alpaca
     n = len(fake.requests)
     broker.cancel(ENTRY + "-sl")
     assert len(fake.requests) == n + 1  # lookup only
+
+
+def test_only_crypto_pays_its_fee_in_the_coin(broker: AlpacaBroker) -> None:
+    fees = broker.coin_fees(AssetClass.CRYPTO)
+    assert fees is not None
+    assert (fees.taker, fees.maker, fees.step) == (D("0.0025"), D("0.0015"), D("0.000000001"))
+    assert broker.coin_fees(AssetClass.EQUITY) is None
+
+
+def test_a_reply_that_isnt_json_counts_as_no_reply(broker: AlpacaBroker, fake: FakeAlpaca) -> None:
+    """It used to end the whole sync, so no stop was placed; an order's outcome was lost."""
+    page = httpx.Response(200, text="<html>maintenance</html>")
+    fake.on("GET", "/v2/positions", page)
+    fake.on("POST", "/v2/orders", page)
+    with pytest.raises(BrokerUnavailableError, match="/v2/positions: the reply isn't JSON"):
+        broker.positions()
+    with pytest.raises(BrokerUnavailableError, match="/v2/orders: the reply isn't JSON"):
+        broker.submit(make_rig().entry(ref=COIN))

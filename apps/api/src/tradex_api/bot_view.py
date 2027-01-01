@@ -5,34 +5,13 @@ behind each holding. Pure over fills plus one query for reports; money is ``Deci
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from datetime import datetime
-from decimal import Decimal
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from tradex_api.schemas import FillOut, PositionOut
+from tradex_api.trades import Rules, opened_at
 from tradex_db.models import ResearchReportRow
-
-ZERO = Decimal(0)
-Key = tuple[str, str]  # (bot_id, symbol)
-
-
-def opened_at(fills: Iterable[FillOut]) -> dict[Key, datetime]:
-    """When each bot's current holding of a symbol started: the last fill that took its net
-    quantity from zero (or below) to above zero. Flat holdings have no entry."""
-    net: dict[Key, Decimal] = {}
-    start: dict[Key, datetime] = {}
-    for f in sorted(fills, key=lambda x: (x.at, x.fill_id)):
-        key = (f.bot_id, f.symbol)
-        before = net.get(key, ZERO)
-        after = before + f.quantity if f.side == "buy" else before - f.quantity
-        if before <= 0 < after:
-            start[key] = f.at
-        elif after <= 0:
-            start.pop(key, None)
-        net[key] = after
-    return start
 
 
 def latest_reports(db: Engine, symbols: Iterable[str]) -> dict[str, str]:
@@ -52,10 +31,10 @@ def latest_reports(db: Engine, symbols: Iterable[str]) -> dict[str, str]:
 
 
 def with_context(
-    db: Engine, held: Sequence[PositionOut], fills: Iterable[FillOut]
+    db: Engine, held: Sequence[PositionOut], fills: Iterable[FillOut], rules: Rules
 ) -> list[PositionOut]:
     """Add time in trade and the research report to each position."""
-    starts = opened_at(fills)
+    starts = opened_at(fills, rules)
     reports = latest_reports(db, (p.symbol for p in held))
     return [
         p.model_copy(

@@ -60,6 +60,7 @@ pnpm broker-check        # paper keys: trade permission, no withdrawal, account 
 ```
 
 - Builds the Alpaca broker from `TRADEX_ALPACA_API_KEY_ID` / `TRADEX_ALPACA_API_SECRET_KEY`. **Always the paper endpoint** unless all three live switches are on: `TRADEX_TRADING_MODE=live`, `TRADEX_LIVE_TRADING_CONFIRMED=true`, `TRADEX_EXECUTION_LIVE_ENABLED=true`. You'll be asked before any of them is switched on.
+- `TRADEX_COIN_FEES_ENABLED` (spec 020): book the fees Alpaca takes in the coin. Unset means on in paper and off in live. While it is off no crypto is bought, because its stop would be refused.
 - Refuses a key that can withdraw (and, in live mode, one whose permissions can't be confirmed). Exit 0 OK, 1 refused/unreachable, 2 missing keys or live not fully enabled.
 - Orders, fills and detected transfers are stored in Postgres (`pnpm db:migrate` first; migration 0005). The OMS reloads open orders on restart and re-queries the broker before doing anything else.
 

@@ -11,7 +11,7 @@ The OMS and the capital book work on ports; these classes implement them over ``
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from decimal import Decimal
 from itertools import groupby
@@ -69,6 +69,8 @@ def _order(row: OrderRow, fill_ids: Iterable[str]) -> Order:
         filled_quantity=row.filled_quantity,
         notional_filled=row.notional_filled,
         fees=row.fees,
+        fee_quantity=row.fee_quantity,
+        fee_settled=row.fee_settled,
         broker_order_id=row.broker_order_id,
         fill_ids=frozenset(fill_ids),
         detail=row.detail,
@@ -79,15 +81,18 @@ class SqlOrderStore:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def _load(self, session: Session, rows: Iterable[OrderRow]) -> list[Order]:
+    def _load(
+        self, session: Session, rows: Iterable[OrderRow], *, every: bool = False
+    ) -> list[Order]:
+        """The orders with their fill ids. ``every``: ``rows`` are all orders, so all fills are
+        read at once instead of listing each order in the query."""
         rows = list(rows)
         if not rows:
             return []
-        ids = [r.client_order_id for r in rows]
         fills: dict[str, list[str]] = {}
-        query = select(FillRow.client_order_id, FillRow.fill_id).where(
-            FillRow.client_order_id.in_(ids)
-        )
+        query = select(FillRow.client_order_id, FillRow.fill_id)
+        if not every:
+            query = query.where(FillRow.client_order_id.in_([r.client_order_id for r in rows]))
         for cid, fid in session.execute(query):
             fills.setdefault(cid, []).append(fid)
         return [_order(r, fills.get(r.client_order_id, ())) for r in rows]
@@ -100,6 +105,10 @@ class SqlOrderStore:
             return None if row is None else self._load(session, [row])[0]
 
     def put(self, order: Order) -> None:
+        with Session(self._engine) as session, session.begin():
+            self._put(session, order)
+
+    def _put(self, session: Session, order: Order) -> None:
         req = order.request
         values = {
             "status": order.status.value,
@@ -107,36 +116,37 @@ class SqlOrderStore:
             "filled_quantity": order.filled_quantity,
             "notional_filled": order.notional_filled,
             "fees": order.fees,
+            "fee_quantity": order.fee_quantity,
+            "fee_settled": order.fee_settled,
             "detail": order.detail[:500],
             "updated_at": order.updated_at,
         }
-        with Session(self._engine) as session, session.begin():
-            row = session.scalars(
-                select(OrderRow).where(OrderRow.client_order_id == req.client_order_id)
-            ).first()
-            if row is None:
-                session.add(
-                    OrderRow(
-                        client_order_id=req.client_order_id,
-                        bot_id=req.bot_id,
-                        symbol=req.ref.symbol,
-                        venue=req.ref.venue,
-                        asset_class=req.ref.asset_class.value,
-                        side=req.side.value,
-                        role=req.role.value,
-                        order_type=req.order_type.value,
-                        quantity=req.quantity,
-                        limit_price=req.limit_price,
-                        stop_price=req.stop_price,
-                        attach_stop=req.attach_stop,
-                        reservation_id=req.reservation_id,
-                        created_at=order.created_at,
-                        **values,
-                    )
+        row = session.scalars(
+            select(OrderRow).where(OrderRow.client_order_id == req.client_order_id)
+        ).first()
+        if row is None:
+            session.add(
+                OrderRow(
+                    client_order_id=req.client_order_id,
+                    bot_id=req.bot_id,
+                    symbol=req.ref.symbol,
+                    venue=req.ref.venue,
+                    asset_class=req.ref.asset_class.value,
+                    side=req.side.value,
+                    role=req.role.value,
+                    order_type=req.order_type.value,
+                    quantity=req.quantity,
+                    limit_price=req.limit_price,
+                    stop_price=req.stop_price,
+                    attach_stop=req.attach_stop,
+                    reservation_id=req.reservation_id,
+                    created_at=order.created_at,
+                    **values,
                 )
-            else:
-                for key, value in values.items():
-                    setattr(row, key, value)
+            )
+        else:
+            for key, value in values.items():
+                setattr(row, key, value)
 
     def open_orders(self) -> list[Order]:
         with Session(self._engine) as session:
@@ -147,7 +157,8 @@ class SqlOrderStore:
 
     def orders(self) -> list[Order]:
         with Session(self._engine) as session:
-            return self._load(session, session.scalars(select(OrderRow).order_by(OrderRow.id)))
+            rows = session.scalars(select(OrderRow).order_by(OrderRow.id))
+            return self._load(session, rows, every=True)
 
     def add_fill(self, fill: Fill) -> None:
         with Session(self._engine) as session, session.begin():
@@ -161,9 +172,25 @@ class SqlOrderStore:
                     quantity=fill.quantity,
                     price=fill.price,
                     fee=fill.fee,
+                    fee_quantity=fill.fee_quantity,
                     at=fill.at,
                 )
             )
+
+    def fills_of(self, client_order_id: str) -> list[Fill]:
+        query = select(FillRow).where(FillRow.client_order_id == client_order_id)
+        with Session(self._engine) as session:
+            return [
+                Fill(r.fill_id, r.client_order_id, r.quantity, r.price, r.fee, r.at, r.fee_quantity)
+                for r in session.scalars(query.order_by(FillRow.at, FillRow.fill_id))
+            ]
+
+    def book_fee(self, order: Order, shares: Mapping[str, Decimal]) -> None:
+        with Session(self._engine) as session, session.begin():
+            for fill_id, fee in shares.items():
+                row = session.scalars(select(FillRow).where(FillRow.fill_id == fill_id)).one()
+                row.fee_quantity = fee
+            self._put(session, order)
 
 
 class SqlLedgerStore:

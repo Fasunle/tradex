@@ -137,17 +137,28 @@ def _dec(value: object) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 
 
-def health(db: Engine, snapshots: SqlSnapshotStore, state: Snapshot | None) -> PortfolioHealthOut:
-    """Every bot's status, the worst per market, and the portfolio against your limits."""
+def histories(db: Engine) -> tuple[dict[str, list[BotMark]], dict[str, list[Realization]]]:
+    """Daily marks and realized exits per bot id, deleted bots included; missing ids are empty."""
     marks: dict[str, list[BotMark]] = defaultdict(list)
     for m in SqlBotMarkStore(db).marks():
         marks[m.bot_id].append(m)
     realized: dict[str, list[Realization]] = defaultdict(list)
     for r in realizations(queries.all_fills(db)):
         realized[r.fill.bot_id].append(r)
-    backtests = {
+    return marks, realized
+
+
+def walkforwards(snapshots: SqlSnapshotStore) -> dict[str, Snapshot]:
+    """The latest walk-forward per strategy."""
+    return {
         s.key.removeprefix(WALKFORWARD_PREFIX): s for s in snapshots.with_prefix(WALKFORWARD_PREFIX)
     }
+
+
+def health(db: Engine, snapshots: SqlSnapshotStore, state: Snapshot | None) -> PortfolioHealthOut:
+    """Every bot's status, the worst per market, and the portfolio against your limits."""
+    marks, realized = histories(db)
+    backtests = walkforwards(snapshots)
     with Session(db) as session:
         rows = list(session.scalars(queries.current_bots()))
     bots = [
@@ -184,4 +195,14 @@ def health(db: Engine, snapshots: SqlSnapshotStore, state: Snapshot | None) -> P
     )
 
 
-__all__ = ["DayPnl", "backtest_of", "daily_pnl", "daily_returns", "health", "stat", "worst"]
+__all__ = [
+    "DayPnl",
+    "backtest_of",
+    "daily_pnl",
+    "daily_returns",
+    "health",
+    "histories",
+    "stat",
+    "walkforwards",
+    "worst",
+]

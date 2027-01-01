@@ -67,6 +67,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/analytics/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scores
+         * @description Every bot and strategy scored on profit for the risk taken, best first, with what to do
+         *     about a bot's funds and why. Advice only: nothing here changes a bot.
+         */
+        get: operations["scores_analytics_scores_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit": {
         parameters: {
             query?: never;
@@ -757,6 +778,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal
+         * @description Closed trades and buys that never happened, newest first, with why and in what market.
+         */
+        get: operations["journal_journal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/journal/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export
+         * @description Every trade and missed buy with its market conditions and result, for training.
+         */
+        get: operations["export_journal_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/market/crypto": {
         parameters: {
             query?: never;
@@ -1402,6 +1463,40 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /**
+         * BotScoreOut
+         * @description A bot's score and what to do with its funds. Advice only: nothing applies it.
+         */
+        BotScoreOut: {
+            /**
+             * Advice
+             * @enum {string}
+             */
+            advice: "raise" | "keep" | "reduce" | "close" | "too_early";
+            /** Allocation */
+            allocation: string;
+            /** Asset Class */
+            asset_class: string;
+            /** Bot Id */
+            bot_id: string;
+            /** Days */
+            days: number;
+            /** Max Drawdown */
+            max_drawdown: string | null;
+            /** Realized Pnl */
+            realized_pnl: string;
+            /** Reason */
+            reason: string;
+            score: components["schemas"]["ScoreOut"] | null;
+            /** Strategy */
+            strategy: string;
+            /** Suggested Allocation */
+            suggested_allocation: string | null;
+            /** Total Return */
+            total_return: string | null;
+            /** Trades */
+            trades: number;
+        };
         /** BreakersOut */
         BreakersOut: {
             /** Entries Enabled */
@@ -1524,6 +1619,15 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** FactComparisonOut */
+        FactComparisonOut: {
+            /** Fact */
+            fact: string;
+            /** Lost */
+            lost: number;
+            /** Won */
+            won: number;
+        };
         /** FeasibilityIn */
         FeasibilityIn: {
             /** Horizon Years */
@@ -1566,6 +1670,8 @@ export interface components {
             client_order_id: string;
             /** Fee */
             fee: string;
+            /** Fee Quantity */
+            fee_quantity: string;
             /** Fill Id */
             fill_id: string;
             /** Price */
@@ -1738,6 +1844,79 @@ export interface components {
             /** Start Equity */
             start_equity: string | null;
         };
+        /** JournalOut */
+        JournalOut: {
+            /** Comparison */
+            comparison: components["schemas"]["FactComparisonOut"][];
+            /** Comparison Needs */
+            comparison_needs: number;
+            /** Even */
+            even: number;
+            /** Lost */
+            lost: number;
+            /** Missed */
+            missed: components["schemas"]["MissedTradeOut"][];
+            /** Missed Total */
+            missed_total: number;
+            /** Pnl */
+            pnl: string;
+            /** Trades */
+            trades: components["schemas"]["JournalTradeOut"][];
+            /** Won */
+            won: number;
+        };
+        /**
+         * JournalTradeOut
+         * @description One closed trade (one exit order) and why it was opened and closed (spec 019).
+         */
+        JournalTradeOut: {
+            /** Average Cost */
+            average_cost: string;
+            /** Bot Id */
+            bot_id: string;
+            /**
+             * Closed At
+             * Format: date-time
+             */
+            closed_at: string;
+            /** Entry Reason */
+            entry_reason: string | null;
+            /** Exit Price */
+            exit_price: string;
+            /** Exit Reason */
+            exit_reason: string;
+            /** Facts */
+            facts: {
+                [key: string]: number | null;
+            };
+            /** Hold Hours */
+            hold_hours: string | null;
+            /** Opened At */
+            opened_at: string | null;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Pnl */
+            pnl: string;
+            /** Pnl Pct */
+            pnl_pct: string | null;
+            /** Quantity */
+            quantity: string;
+            /** R Multiple */
+            r_multiple: string | null;
+            /** Regime */
+            regime: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "won" | "lost" | "even";
+            /** Strategy */
+            strategy: string | null;
+            /** Symbol */
+            symbol: string;
+        };
         /**
          * LedgerBucket
          * @enum {string}
@@ -1876,6 +2055,41 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * MissedTradeOut
+         * @description A buy the strategy wanted that never became a position.
+         */
+        MissedTradeOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Bot Id */
+            bot_id: string;
+            /** Detail */
+            detail: string;
+            /** Facts */
+            facts: {
+                [key: string]: number | null;
+            };
+            /** Outcome */
+            outcome: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Price */
+            price: string;
+            /** Reason */
+            reason: string;
+            /** Regime */
+            regime: string;
+            /** Strategy */
+            strategy: string;
+            /** Symbol */
+            symbol: string;
+        };
         /** MonthReturnOut */
         MonthReturnOut: {
             /** Month */
@@ -1898,6 +2112,8 @@ export interface components {
             created_at: string;
             /** Detail */
             detail: string;
+            /** Fee Quantity */
+            fee_quantity: string;
             /** Fees */
             fees: string;
             /** Filled Quantity */
@@ -2178,6 +2394,22 @@ export interface components {
             /** Volatility */
             volatility: string | null;
         };
+        /**
+         * ScoreOut
+         * @description 0-100 (spec 017) and the points behind it.
+         */
+        ScoreOut: {
+            /** Drawdown */
+            drawdown: string;
+            /** Reliability */
+            reliability: string;
+            /** Risk Return */
+            risk_return: string;
+            /** Total */
+            total: number;
+            /** Trade Quality */
+            trade_quality: string;
+        };
         /** ScorecardOut */
         ScorecardOut: {
             /** As Of */
@@ -2192,6 +2424,13 @@ export interface components {
             rows: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ScoresOut */
+        ScoresOut: {
+            /** Bots */
+            bots: components["schemas"]["BotScoreOut"][];
+            /** Strategies */
+            strategies: components["schemas"]["StrategyScoreOut"][];
         };
         /** SliceOut */
         SliceOut: {
@@ -2215,6 +2454,31 @@ export interface components {
             label: string;
             /** Start */
             start: string;
+        };
+        /**
+         * StrategyScoreOut
+         * @description A strategy rated by the lower of its backtest and live scores.
+         */
+        StrategyScoreOut: {
+            backtest: components["schemas"]["ScoreOut"] | null;
+            /** Backtest Ran At */
+            backtest_ran_at: string | null;
+            /** Bots */
+            bots: number;
+            live: components["schemas"]["ScoreOut"] | null;
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "good" | "fair" | "poor" | "unrated";
+            /** Realized Pnl */
+            realized_pnl: string;
+            /** Score */
+            score: number | null;
+            /** Strategy */
+            strategy: string;
+            /** Trades */
+            trades: number;
         };
         /**
          * TestTradeOut
@@ -2408,6 +2672,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioHealthOut"];
+                };
+            };
+        };
+    };
+    scores_analytics_scores_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScoresOut"];
                 };
             };
         };
@@ -3650,6 +3934,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HealthOut"];
                 };
+            };
+        };
+    };
+    journal_journal_get: {
+        parameters: {
+            query?: {
+                bot?: string | null;
+                result?: ("won" | "lost" | "even") | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_journal_export_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

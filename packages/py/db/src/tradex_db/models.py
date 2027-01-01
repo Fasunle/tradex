@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     Uuid,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -257,6 +258,11 @@ class OrderRow(Base):
         CheckConstraint(
             "filled_quantity >= 0 AND filled_quantity <= quantity", name="filled_within_quantity"
         ).ddl_if(dialect="postgresql"),
+        CheckConstraint(
+            "fee_quantity >= 0 AND fee_quantity <= filled_quantity"
+            " AND (fee_settled OR fee_quantity = 0)",
+            name="coin_fee",
+        ).ddl_if(dialect="postgresql"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -277,7 +283,13 @@ class OrderRow(Base):
     broker_order_id: Mapped[str | None] = mapped_column(String(64))
     filled_quantity: Mapped[Decimal] = mapped_column(ExactNumeric())
     notional_filled: Mapped[Decimal] = mapped_column(ExactNumeric())
-    fees: Mapped[Decimal] = mapped_column(ExactNumeric())
+    fees: Mapped[Decimal] = mapped_column(ExactNumeric())  # in cash
+    # Taken in the coin (spec 020): the position grew by this much less.
+    fee_quantity: Mapped[Decimal] = mapped_column(
+        ExactNumeric(), default=Decimal(0), server_default="0"
+    )
+    # The fee is known, even if it's 0. Until then no bot can buy more of the coin.
+    fee_settled: Mapped[bool] = mapped_column(default=False, server_default=false())
     detail: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(UtcDateTime())
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime())
@@ -291,6 +303,9 @@ class FillRow(Base):
         CheckConstraint("quantity > 0 AND price > 0 AND fee >= 0", name="sane").ddl_if(
             dialect="postgresql"
         ),
+        CheckConstraint("fee_quantity >= 0 AND fee_quantity < quantity", name="coin_fee").ddl_if(
+            dialect="postgresql"
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -301,6 +316,9 @@ class FillRow(Base):
     quantity: Mapped[Decimal] = mapped_column(ExactNumeric())
     price: Mapped[Decimal] = mapped_column(ExactNumeric())
     fee: Mapped[Decimal] = mapped_column(ExactNumeric())
+    fee_quantity: Mapped[Decimal] = mapped_column(
+        ExactNumeric(), default=Decimal(0), server_default="0"
+    )
     at: Mapped[datetime] = mapped_column(UtcDateTime())
 
 
@@ -434,6 +452,32 @@ class BotDailyMarkRow(Base):
     allocation: Mapped[Decimal] = mapped_column(ExactNumeric())
     unrealized_pnl: Mapped[Decimal | None] = mapped_column(ExactNumeric())
     marked_at: Mapped[datetime] = mapped_column(UtcDateTime())
+
+
+class TradeDecisionRow(Base):
+    """Every trade a strategy decided on, with the market at that moment (spec 019). Only ever
+    added to. ``reservation_id`` and ``client_order_id`` link it to its proposal and order."""
+
+    __tablename__ = "trade_decisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(UtcDateTime(), index=True)
+    bot_id: Mapped[str] = mapped_column(String(80), index=True)
+    strategy: Mapped[str] = mapped_column(String(64))
+    params: Mapped[dict[str, Any]] = mapped_column(JSON)
+    symbol: Mapped[str] = mapped_column(String(32))
+    asset_class: Mapped[str] = mapped_column(String(16))
+    intent: Mapped[str] = mapped_column(String(8))  # entry | exit
+    price: Mapped[Decimal] = mapped_column(ExactNumeric())
+    stop: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    strength: Mapped[Decimal | None] = mapped_column(ExactNumeric())
+    reason: Mapped[str] = mapped_column(String(1000))
+    regime: Mapped[str] = mapped_column(String(16))
+    facts: Mapped[dict[str, float | None]] = mapped_column(JSON)
+    outcome: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str] = mapped_column(String(500))
+    reservation_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    client_order_id: Mapped[str | None] = mapped_column(String(64), index=True)
 
 
 class BotLossStateRow(Base):

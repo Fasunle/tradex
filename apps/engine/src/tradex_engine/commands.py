@@ -29,7 +29,8 @@ from tradex_engine.orchestration_store import (
     remove_bot_row,
     update_bot,
 )
-from tradex_execution.orders import OrderBuildError, build_exit
+from tradex_execution.orders import OrderBuildError, build_exit, tradable
+from tradex_execution.positions import open_positions
 from tradex_execution.simulated import SimulatedBroker
 from tradex_orchestrator.snapshot import holdings
 from tradex_quant.strategies import REGISTRY
@@ -357,7 +358,7 @@ class CommandProcessor:
             raise CommandError("the bot is running: pause it first")
         if any(o.is_open and o.request.bot_id == bot_id for o in rt.oms.orders()):
             raise CommandError("the bot has a working order: flatten it first, or wait for it")
-        if any(b == bot_id and qty != 0 for (b, _), qty in holdings(rt.oms.orders()).items()):
+        if any(p.bot_id == bot_id for p in open_positions(rt.oms.orders(), specs=rt.specs)):
             raise CommandError("the bot holds a position: flatten it first")
         if any(p.bot_id == bot_id for p in rt.queue.pending()):
             raise CommandError("the bot has a pending proposal: approve or reject it first")
@@ -380,7 +381,7 @@ class CommandProcessor:
         exits: list[str] = []
         problems: list[str] = []
         for (bot_id, ref), qty in holdings(rt.oms.orders()).items():
-            if bot_id not in bot_ids or qty <= 0:
+            if bot_id not in bot_ids or not tradable(qty, ref, rt.specs):
                 continue
             try:
                 exits.append(self._exit(bot_id, ref, qty, key))

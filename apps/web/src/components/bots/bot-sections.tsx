@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { EventFeed } from "@/components/live/event-feed";
+import { BotScorePanel, scoreOf } from "@/components/analytics/scores";
 import { Failed, Section } from "@/components/layout/section";
 import { LiveRefresh } from "@/components/live/live-provider";
 import { PositionsTable } from "@/components/portfolio/positions-table";
@@ -12,6 +13,7 @@ import {
   loadBotProposals,
   loadBots,
   loadHealth,
+  loadScores,
   loadStrategies,
 } from "@/lib/server-api";
 
@@ -24,9 +26,17 @@ import { DeleteBot } from "./delete-bot";
 import { LossLimitsForm, LossStatus } from "./loss-limits";
 
 /** Async server component: a card per bot, refreshed by live events. */
-export async function BotsOverview({ load = loadBots, health = loadHealth }: { load?: typeof loadBots; health?: typeof loadHealth }) {
-  const [result, h] = await Promise.all([load(), health()]);
-  // Health is extra: the cards still render (without a dot) if it fails.
+export async function BotsOverview({
+  load = loadBots,
+  health = loadHealth,
+  scores = loadScores,
+}: {
+  load?: typeof loadBots;
+  health?: typeof loadHealth;
+  scores?: typeof loadScores;
+}) {
+  const [result, h, s] = await Promise.all([load(), health(), scores()]);
+  // Health and scores are extra: the cards still render without them if they fail.
   const healthOf = new Map(h.ok ? h.data.bots.map((b) => [b.bot_id, b] as const) : []);
   if (!result.ok) return <Failed what="bots" detail={result.detail} />;
   if (result.data.length === 0) {
@@ -45,7 +55,7 @@ export async function BotsOverview({ load = loadBots, health = loadHealth }: { l
       <LiveRefresh />
       <div className="grid gap-4 lg:grid-cols-2">
         {result.data.map((bot) => (
-          <BotCard key={bot.id} bot={bot} health={healthOf.get(bot.id)} />
+          <BotCard key={bot.id} bot={bot} health={healthOf.get(bot.id)} score={s.ok ? scoreOf(s.data, bot.id) : undefined} />
         ))}
       </div>
     </>
@@ -57,6 +67,7 @@ interface DetailLoaders {
   loadDecisions?: typeof loadBotProposals;
   loadTrades?: typeof loadBotFills;
   loadStats?: typeof loadAnalytics;
+  loadRanking?: typeof loadScores;
 }
 
 /** Async server component: one bot's positions, orders, trades, decisions and numbers. */
@@ -66,9 +77,16 @@ export async function BotDetail({
   loadDecisions = loadBotProposals,
   loadTrades = loadBotFills,
   loadStats = loadAnalytics,
+  loadRanking = loadScores,
 }: DetailLoaders & { id: string }) {
   await connection(); // "time in trade" reads the clock per request
-  const [bot, decisions, trades, stats] = await Promise.all([loadOne(id), loadDecisions(id), loadTrades(id), loadStats()]);
+  const [bot, decisions, trades, stats, scores] = await Promise.all([
+    loadOne(id),
+    loadDecisions(id),
+    loadTrades(id),
+    loadStats(),
+    loadRanking(),
+  ]);
   if (!bot.ok) {
     if (bot.status === 404) {
       return (
@@ -84,6 +102,7 @@ export async function BotDetail({
   }
   const b = bot.data;
   const status = statusOf(b);
+  const score = scores.ok ? scoreOf(scores.data, b.id) : undefined;
   return (
     <div className="flex flex-col gap-8">
       <LiveRefresh botId={b.id} />
@@ -104,6 +123,9 @@ export async function BotDetail({
       </Section>
       <Section title="Open positions">
         <PositionsTable positions={b.positions} context={{ now: new Date() }} showBot={false} />
+      </Section>
+      <Section title="Score">
+        {score ? <BotScorePanel bot={score} /> : <Failed what="the score" detail={scores.ok ? "this bot isn't in it yet" : scores.detail} />}
       </Section>
       <Section title="Performance">
         {stats.ok ? <BotStats stats={stats.data.find((s) => s.bot_id === b.id)} /> : <Failed what="analytics" detail={stats.detail} />}

@@ -1,7 +1,9 @@
 """Reconciliation (spec 008): our books against the broker's, on a timer and after fills.
 
-- **Positions:** any difference above one lot step halts new entries (reconciliation breaker,
-  manual reset with a written reason). Exits stay allowed.
+- **Positions:** any difference above one lot step that is still there on a second reading halts
+  new entries (reconciliation breaker, manual reset with a written reason). Exits stay allowed.
+- **Fees in the coin (spec 020)** are booked first. While a buy is still filling, or the broker
+  can't be read, a difference no larger than that fee doesn't halt.
 - **Opening balance (spec 014):** the first run with an empty ledger books the broker's cash to
   the vault, once. Not if there are already fills or positions: that cash can't be explained.
 - **Cash:** broker cash vs (baseline + the cash our own fills moved). A difference above the
@@ -77,13 +79,13 @@ class Reconciler:
     def run(self) -> ReconcileReport:
         now = self.clock.now()
         try:
-            theirs = self.broker.positions()
+            mismatches, notes, theirs = self._compare()
+            if mismatches:  # the account may just have caught up with a trade
+                mismatches, notes, theirs = self._compare()
             account = self.broker.account()
         except BrokerError as exc:
             self.gate.record_error()
             return self._halt(now, f"broker unreadable: {exc}")
-        mismatches = compare_positions(self.oms.positions(), theirs, self.lot_steps)
-        notes: list[str] = []
         halted = False
         if mismatches:
             detail = "; ".join(f"{m.symbol}: ours {m.ours}, broker {m.broker}" for m in mismatches)
@@ -106,6 +108,27 @@ class Reconciler:
         elif difference:
             notes.append(f"cash drift {difference} within tolerance")
         return ReconcileReport(now, tuple(mismatches), difference, transfer, halted, tuple(notes))
+
+    def _compare(self) -> tuple[list[Mismatch], list[str], Mapping[str, Decimal]]:
+        """What differs, notes, and the account's positions. Fees are booked from the same reading
+        that's compared, so a trade in between can't look like a difference."""
+        theirs = self.broker.positions()
+        pending = self.oms.settle_fees(theirs)
+        notes: list[str] = []
+        found = compare_positions(self.oms.positions(), theirs, self.lot_steps)
+        return self._without_pending_fees(found, pending, notes), notes, theirs
+
+    @staticmethod
+    def _without_pending_fees(
+        found: list[Mismatch], pending: Mapping[str, Decimal], notes: list[str]
+    ) -> list[Mismatch]:
+        left = []
+        for m in found:
+            if 0 < m.ours - m.broker <= pending.get(m.symbol, Decimal(0)):
+                notes.append(f"{m.symbol}: the fee of a buy can't be booked yet")
+            else:
+                left.append(m)
+        return left
 
     def _book_opening_balance(
         self, cash: Decimal, at: datetime, notes: list[str], *, clean: bool

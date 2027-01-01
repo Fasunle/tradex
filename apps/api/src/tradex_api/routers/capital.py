@@ -66,7 +66,8 @@ def export_csv(ctx: Ctx, kind: Literal["transfers", "ledger", "realized"]) -> Re
     elif kind == "ledger":
         body = exports.ledger_csv(queries.ledger(ctx.db, limit=None))
     else:
-        body = exports.realized_csv(closed_trades(queries.all_fills(ctx.db)))
+        trades = closed_trades(queries.all_fills(ctx.db), queries.trading_rules(ctx.db))
+        body = exports.realized_csv(trades)
     name = f"tradex-{kind}-{ctx.clock.now().date().isoformat()}.csv"
     return Response(
         body,

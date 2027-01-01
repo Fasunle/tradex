@@ -230,7 +230,8 @@ def _nightly(
 def _broker_check(factory: Callable[[], Broker] | None, stream: TextIO) -> int:
     settings = Settings()
     try:
-        broker = factory() if factory else build_broker(settings, DataSettings())
+        symbols = [ref.symbol for ref in load_universe()]
+        broker = factory() if factory else build_broker(settings, DataSettings(), symbols=symbols)
     except ExecutionConfigError as exc:
         stream.write(f"{exc}\n")
         return 2

@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -17,7 +18,7 @@ from tradex_core.market import AssetClass, InstrumentRef
 from tradex_core.settings import Settings
 from tradex_db.bar_store import SqlBarStore
 from tradex_db.models import Bot as BotRow
-from tradex_db.models import BotStatus
+from tradex_db.models import BotStatus, TradeDecisionRow
 from tradex_db.research_store import SqlResearchStore
 from tradex_engine import cli, engine_cli
 from tradex_engine.cli import main
@@ -252,6 +253,14 @@ def test_runtime_l2_cycle_places_a_protected_order(db: Engine) -> None:
     entry = orders[0]
     assert entry.request.ref == BTC
     assert entry.request.attach_stop is not None
+    with Session(db) as s:  # the trade journal (spec 019)
+        (noted,) = s.scalars(select(TradeDecisionRow))
+    assert (noted.client_order_id, noted.outcome) == (entry.client_order_id, "sent")
+    assert noted.reservation_id == entry.request.reservation_id
+    assert noted.strength is not None
+    assert 0 < noted.strength <= 1
+    assert noted.params["trend_ma"] == 200
+    assert (noted.facts["above_sma_200"] or 0) > 0
     broker.set_price("BTC/USD", D(50_000))
     rt.sync_orders()
     filled = rt.oms._store.get(entry.client_order_id)

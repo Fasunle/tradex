@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney, formatShare, signOf } from "@/lib/format";
 import { HealthDot, STATUS } from "@/components/analytics/health";
-import type { Bot, BotHealth } from "@/lib/server-api";
+import { ADVICE, adviceText } from "@/components/analytics/scores";
+import type { Bot, BotHealth, BotScore } from "@/lib/server-api";
 
 import { BotControls } from "./bot-controls";
 
@@ -34,7 +35,7 @@ function Stat({ label, value, tone = "" }: { label: string; value: string; tone?
 }
 
 /** One bot on the overview (doc 02 §3.9): status, money, positions and its own controls. */
-export function BotCard({ bot, health }: { bot: Bot; health?: BotHealth | undefined }) {
+export function BotCard({ bot, health, score }: { bot: Bot; health?: BotHealth | undefined; score?: BotScore | undefined }) {
   const status = statusOf(bot);
   return (
     <article className="flex flex-col gap-4 rounded-lg border border-zinc-800 p-4" aria-label={bot.id}>
@@ -54,6 +55,12 @@ export function BotCard({ bot, health }: { bot: Bot; health?: BotHealth | undefi
       </header>
       {bot.crashed ? <p className="text-xs text-red-400">Crash: {bot.crashed}</p> : null}
       {bot.losses?.blocked ? <p className="text-xs text-amber-300">Not trading: {bot.losses.blocked}</p> : null}
+      {score?.score ? (
+        <p className="text-xs">
+          Score <span className="font-medium tabular-nums">{score.score.total}/100</span> ·{" "}
+          <span className={ADVICE[score.advice].tone}>{adviceText(score)}</span>
+        </p>
+      ) : null}
       {health && health.status !== "green" ? (
         <p className={`text-xs ${STATUS[health.status].tone}`}>
           {health.action} {health.reason}

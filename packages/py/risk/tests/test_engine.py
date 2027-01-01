@@ -314,6 +314,21 @@ def test_exposure_of_holdings() -> None:
     assert e.by_asset_class == {AssetClass.EQUITY: D(15), AssetClass.CRYPTO: D(7)}
 
 
+def test_a_remainder_too_small_to_sell_is_exposure_but_not_a_position() -> None:
+    """Spec 020: it must not cost a bot a position, nor get it one above its maximum."""
+    rest = replace(holding(ref("MSFT"), value="1"), tradable=False)
+    e = exposure_of((rest,))
+    assert (e.total, e.by_bot, e.by_ref) == (D(1), {"b1": D(1)}, {ref("MSFT"): D(1)})
+    assert (e.positions_by_bot, e.open_positions, e.position_refs) == ({}, 0, frozenset())
+    assert decide(pf=portfolio(holdings=(rest,)), b=bot(max_positions=1)).approved
+    # Buying the same thing again is a new position, not adding to one.
+    same = replace(holding(ref(), value="1"), tradable=False)
+    full = portfolio(holdings=(same, holding(ref("MSFT"))))
+    d = decide(pf=full, b=bot(max_positions=1))
+    assert (d.approved, d.binding_limit) == (False, "open_positions")
+    assert decide(pf=full, b=bot(max_positions=2)).approved
+
+
 def test_exposure_counts_reservations_and_distinct_positions() -> None:
     hs = (holding(ref("A"), bot_id="x", value="10"),)
     rs = (
@@ -326,6 +341,7 @@ def test_exposure_counts_reservations_and_distinct_positions() -> None:
     assert e.by_ref[ref("A")] == D(17)
     assert e.positions_by_bot == {"x": 2, "y": 1}
     assert e.open_positions == 2
+    assert e.position_refs == {ref("A"), crypto()}
     assert e.reserved_cash == D(12)
     assert e.reserved_refs == {ref("A"), crypto()}
     assert e.reserved_orders == 3

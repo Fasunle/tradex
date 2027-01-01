@@ -173,6 +173,7 @@ export function order(over: Partial<S["OrderOut"]> = {}): S["OrderOut"] {
     filled_quantity: "0.02",
     notional_filled: "1000",
     fees: "1.5",
+    fee_quantity: "0",
     detail: "",
     created_at: "2026-12-06T09:00:00Z",
     updated_at: "2026-12-06T09:00:05Z",
@@ -190,6 +191,7 @@ export function fill(over: Partial<S["FillOut"]> = {}): S["FillOut"] {
     quantity: "0.02",
     price: "50000",
     fee: "1.5",
+    fee_quantity: "0",
     at: "2026-12-06T09:00:05Z",
     ...over,
   };
@@ -325,6 +327,103 @@ export function botHealth(over: Partial<S["BotHealthOut"]> = {}): S["BotHealthOu
     p50: "0.025000",
     p95_max_drawdown: "0.120000",
     backtest_ran_at: "2026-12-05T10:00:00Z",
+    ...over,
+  };
+}
+
+export function botScore(over: Partial<S["BotScoreOut"]> = {}): S["BotScoreOut"] {
+  return {
+    bot_id: "crypto-trend",
+    strategy: "trend_rotation",
+    asset_class: "crypto",
+    score: { total: 82, risk_return: "36.0", drawdown: "16.0", trade_quality: "12.0", reliability: "18.0" },
+    advice: "raise",
+    reason: "+6.0% over 40 days and 31 closed trades, in line with its backtest.",
+    allocation: "100",
+    suggested_allocation: "150.00",
+    days: 40,
+    trades: 31,
+    realized_pnl: "6.5",
+    total_return: "0.060000",
+    max_drawdown: "0.030000",
+    ...over,
+  };
+}
+
+export function strategyScore(over: Partial<S["StrategyScoreOut"]> = {}): S["StrategyScoreOut"] {
+  return {
+    strategy: "trend_rotation",
+    rating: "good",
+    score: 75,
+    backtest: { total: 75, risk_return: "32.0", drawdown: "10.0", trade_quality: "14.0", reliability: "19.0" },
+    backtest_ran_at: "2026-12-05T10:00:00Z",
+    live: null,
+    bots: 1,
+    trades: 4,
+    realized_pnl: "6.5",
+    ...over,
+  };
+}
+
+export function scores(over: Partial<S["ScoresOut"]> = {}): S["ScoresOut"] {
+  return { bots: [botScore()], strategies: [strategyScore()], ...over };
+}
+
+export function journalTrade(over: Partial<S["JournalTradeOut"]> = {}): S["JournalTradeOut"] {
+  return {
+    bot_id: "crypto-trend",
+    strategy: "pullback_mr",
+    symbol: "BTC/USD",
+    result: "won",
+    opened_at: "2026-12-05T10:00:00Z",
+    closed_at: "2026-12-07T11:00:00Z",
+    quantity: "0.002",
+    average_cost: "50000",
+    exit_price: "52000",
+    pnl: "3.5",
+    pnl_pct: "0.035000",
+    r_multiple: "3.50",
+    hold_hours: "49.00",
+    entry_reason: "RSI(2) 4.0 in uptrend",
+    exit_reason: "reverted",
+    params: { entry_rsi: 10 },
+    regime: "risk_on",
+    facts: { rsi_2: 4, return_60: 0.12, above_sma_200: null },
+    ...over,
+  };
+}
+
+export function missedTrade(over: Partial<S["MissedTradeOut"]> = {}): S["MissedTradeOut"] {
+  return {
+    at: "2026-12-06T08:00:00Z",
+    bot_id: "crypto-trend",
+    strategy: "pullback_mr",
+    symbol: "ETH/USD",
+    price: "3000",
+    reason: "RSI(2) 6.0 in uptrend",
+    outcome: "expired",
+    detail: "nobody approved it in time",
+    params: {},
+    regime: "risk_on",
+    facts: {},
+    ...over,
+  };
+}
+
+export function journal(over: Partial<S["JournalOut"]> = {}): S["JournalOut"] {
+  return {
+    won: 1,
+    lost: 1,
+    even: 0,
+    pnl: "1.5",
+    missed_total: 1,
+    trades: [
+      journalTrade(),
+      journalTrade({ bot_id: "eq-1", result: "lost", pnl: "-2", pnl_pct: "-0.020000", r_multiple: "-1.00", exit_reason: "stop loss" }),
+    ],
+    missed: [missedTrade()],
+    comparison: [],
+    comparison_needs: 10,
     ...over,
   };
 }

@@ -85,7 +85,11 @@ def run(
     clock = clock or SystemClock()
     db = engine_factory() if engine_factory else make_engine(settings)
     try:
-        broker = deps.broker() if deps.broker else build_broker(settings, DataSettings())
+        if deps.broker:
+            broker = deps.broker()
+        else:
+            symbols = [ref.symbol for ref in SqlBarStore(db).list_instruments()]
+            broker = build_broker(settings, DataSettings(), symbols=symbols)
     except ExecutionConfigError as exc:
         stream.write(f"{exc}\n")
         return 2
