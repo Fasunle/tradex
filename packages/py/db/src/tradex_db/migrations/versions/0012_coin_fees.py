@@ -19,19 +19,25 @@ CHECKS = {
     " AND (fee_settled OR fee_quantity = 0)",
     "fills": "fee_quantity >= 0 AND fee_quantity < quantity",
 }
+POSITIONS_RECEIVED = """
+CREATE VIEW positions AS
+SELECT o.bot_id, o.venue, o.symbol,
+       SUM(CASE WHEN o.side = 'buy' THEN f.quantity - f.fee_quantity ELSE -f.quantity END) AS quantity
+FROM fills f JOIN orders o ON o.client_order_id = f.client_order_id
+GROUP BY o.bot_id, o.venue, o.symbol
+"""
+POSITIONS_FILLED = """
+CREATE VIEW positions AS
+SELECT o.bot_id, o.venue, o.symbol,
+       SUM(CASE WHEN o.side = 'buy' THEN f.quantity ELSE -f.quantity END) AS quantity
+FROM fills f JOIN orders o ON o.client_order_id = f.client_order_id
+GROUP BY o.bot_id, o.venue, o.symbol
+"""
 
 
-def _positions(quantity: str) -> None:
+def _replace_positions(view: str) -> None:
     op.execute("DROP VIEW positions")
-    op.execute(
-        f"""
-        CREATE VIEW positions AS
-        SELECT o.bot_id, o.venue, o.symbol,
-               SUM(CASE WHEN o.side = 'buy' THEN {quantity} ELSE -f.quantity END) AS quantity
-        FROM fills f JOIN orders o ON o.client_order_id = f.client_order_id
-        GROUP BY o.bot_id, o.venue, o.symbol
-        """  # noqa: S608 - fixed text from this file
-    )
+    op.execute(view)
 
 
 def upgrade() -> None:
@@ -41,11 +47,11 @@ def upgrade() -> None:
     for table, check in CHECKS.items():
         op.add_column(table, sa.Column("fee_quantity", EXACT, nullable=False, server_default="0"))
         op.create_check_constraint(op.f(f"ck_{table}_coin_fee"), table, check)
-    _positions("f.quantity - f.fee_quantity")
+    _replace_positions(POSITIONS_RECEIVED)
 
 
 def downgrade() -> None:
-    _positions("f.quantity")
+    _replace_positions(POSITIONS_FILLED)
     for table in CHECKS:
         op.drop_constraint(op.f(f"ck_{table}_coin_fee"), table, type_="check")
         op.drop_column(table, "fee_quantity")
